@@ -90,39 +90,51 @@ function App(props){
   var fbEnabled=!!(window.firebase&&window.FIREBASE_CONFIG&&window.FIREBASE_CONFIG.databaseURL);
   var fbRef=useRef(null);
   var fbSilent=useRef(false);
+  var fbReady=useRef(!fbEnabled);
+  var rFb=useState(!fbEnabled), fbSynced=rFb[0], setFbSynced=rFb[1];
   useEffect(function(){
     if(!fbEnabled) return;
     try{
       if(!firebase.apps.length) firebase.initializeApp(window.FIREBASE_CONFIG);
       fbRef.current=firebase.database().ref('potok');
-      fbRef.current.on('value',function(snap){
+      var onVal=function(snap){
         var v=snap.val();
+        fbReady.current=true;
+        setFbSynced(true);
         if(!v) return;
         fbSilent.current=true;
-        if(Array.isArray(v.tasks)) setTasks(v.tasks.map(normTask));
-        if(v.channels) setChannels(v.channels);
-        if(v.members) setMembers(v.members);
-        if(v.me) setMe(v.me);
+        if(v.tasks){
+          var arr=Array.isArray(v.tasks)?v.tasks:Object.values(v.tasks);
+          setTasks(arr.filter(Boolean).map(function(t){return normTask(t,true);}));
+        }
+        if(v.channels&&Object.keys(v.channels).length) setChannels(v.channels);
+        if(v.members&&Object.keys(v.members).length) setMembers(v.members);
         if(v.sprint) setSprint(v.sprint);
         if(v.projects) setProjects(v.projects);
         if(v.taskTypes) setTaskTypes(v.taskTypes);
         if(Array.isArray(v.templates)) setTemplates(v.templates);
         if(Array.isArray(v.log)) setLog(v.log);
         setTimeout(function(){fbSilent.current=false;},400);
-      });
+      };
+      fbRef.current.on('value',onVal);
       console.log('✓ Firebase RTDB подключён');
-    }catch(e){console.warn('Firebase init failed:',e);}
+      return function(){ fbRef.current && fbRef.current.off('value',onVal); };
+    }catch(e){
+      console.warn('Firebase init failed:',e);
+      fbReady.current=true;
+      setFbSynced(true);
+    }
   },[]);
   useEffect(function(){
-    if(!fbEnabled||!fbRef.current||fbSilent.current) return;
+    if(!fbEnabled||!fbRef.current||!fbReady.current||fbSilent.current) return;
     var t=setTimeout(function(){
       try{
-        fbRef.current.set({tasks:tasks,channels:channels,members:members,me:me,sprint:sprint,
+        fbRef.current.set({tasks:tasks,channels:channels,members:members,sprint:sprint,
           projects:projects,taskTypes:taskTypes,templates:templates,log:log.slice(0,60)});
       }catch(e){}
     },800);
     return function(){clearTimeout(t);};
-  },[tasks,channels,members,me,sprint,projects,taskTypes,templates,log]);
+  },[tasks,channels,members,sprint,projects,taskTypes,templates,log]);
 
   /* тик таймеров */
   var anyRunning=useMemo(function(){
@@ -192,7 +204,7 @@ function App(props){
 
   /* привязка Google-аккаунта к сотруднику */
   useEffect(function(){
-    if(!authUser) return;
+    if(!authUser||!fbSynced) return;
     var email=(authUser.email||'').toLowerCase();
     var entry=Object.entries(members).find(function(e){
       return e[1].uid===authUser.uid || (e[1].email&&e[1].email.toLowerCase()===email);
@@ -217,7 +229,9 @@ function App(props){
     });
     setMe(key);
     logEv('admin','Вход: '+email+(isAdmin?' (админ)':''));
-  },[authUser,members]);
+  },[authUser,members,fbSynced]);
+
+  useEffect(function(){ setSelectedIds([]); },[view]);
 
   var warned=useRef(false);
   useEffect(function(){
@@ -267,9 +281,17 @@ function App(props){
     });
   },[tasks,q,chF,whoF,prjF,prF]);
 
+  var isBoardView=view==='board'||view==='photo'||view==='video';
+  var isMineView=view==='mine';
+  var isBoardLike=isBoardView||isMineView;
+  var bkey=view==='board'?'main':view;
+
   var dueCounts=useMemo(function(){
     var cnt={today:0,soon:0,week:0,over:0};
-    base.forEach(function(t){
+    var scoped=base.filter(function(t){
+      return isMineView ? t.who===me : (t.board||'main')===bkey;
+    });
+    scoped.forEach(function(t){
       var dl=daysLeft(t.due);
       if(dl<0&&!isDone(t)) cnt.over++;
       if(isDone(t)) return;
@@ -278,7 +300,7 @@ function App(props){
       if(dl>=0&&dl<=7) cnt.week++;
     });
     return cnt;
-  },[base]);
+  },[base,isMineView,me,bkey]);
 
   var visible=useMemo(function(){
     return base.filter(function(t){
@@ -324,7 +346,7 @@ function App(props){
   /* действия */
   var spawnRepeat=function(t){
     var nd=nextDue(t.due,t.repeat);
-    var nt=Object.assign({},t,{id:_id++,col:colsOf(t.board||'main')[0].id,due:nd,time:null,coms:[],
+    var nt=Object.assign({},t,{id:nextTaskId(),col:colsOf(t.board||'main')[0].id,due:nd,time:null,coms:[],
       sub:(t.sub||[]).map(function(s){return Object.assign({},s,{done:false});}),
       attachments:[],pinned:false,fav:false});
     setTasks(function(ts){return [nt].concat(ts);});
@@ -379,9 +401,9 @@ function App(props){
     logEv('fav','«'+t.title+'» '+(t.fav?'убрана из избранного':'добавлена в избранное'));
     toast(t.fav?'Убрано из избранного':'Добавлено в избранное ⭐');
   };
-  var createType=function(label){
+  var createType=function(label,color){
     var colors=['#E5484D','#FF8A00','#E8930C','#0FA36B','#0EA5C6','#2E6BFF','#8B5CF6','#F0447E'];
-    var c=colors[Math.floor(Math.random()*colors.length)];
+    var c=color||colors[Math.floor(Math.random()*colors.length)];
     var id='tt'+Date.now().toString(36);
     setTaskTypes(function(tt){var o=Object.assign({},tt);o[id]={label:label,c:c};return o;});
     logEv('admin','Создан тип задачи «'+label+'»');
@@ -399,14 +421,14 @@ function App(props){
       toast('Изменения сохранены');
       if(cur&&!isDone(cur)&&isDone(merged)&&merged.repeat!=='none') spawnRepeat(merged);
     } else {
-      var t=Object.assign({},f,{id:_id++});
+      var t=Object.assign({},f,{id:nextTaskId()});
       setTasks(function(ts){return [t].concat(ts);});
       logEv('create','Создана «'+t.title+'»');
       toast('Задача создана');
     }
     setModal(null);
   };
-    var autoSave=function(f){
+  var autoSave=function(f){
     var cur=tasks.find(function(x){return x.id===f.id;});
     if(!cur) return;
     var merged=Object.assign({},f,{time:cur.time});
@@ -414,14 +436,14 @@ function App(props){
     if(!isDone(cur)&&isDone(merged)&&merged.repeat!=='none') spawnRepeat(merged);
   };
   var createDraft=function(f){
-    var t=Object.assign({},f,{id:_id++});
+    var t=Object.assign({},f,{id:nextTaskId()});
     setTasks(function(ts){return [t].concat(ts);});
     logEv('create','Создана «'+t.title+'»');
     toast('Задача создана');
     setModal(function(m){return m?Object.assign({},m,{mode:'edit',t:t}):m;});
     return t;
   };
-    var patchTask=function(id,patch){
+  var patchTask=function(id,patch){
     setTasks(function(ts){return ts.map(function(x){return x.id===id?Object.assign({},x,patch):x;});});
   };
   var deleteTask=function(id){
@@ -446,9 +468,29 @@ function App(props){
     toast('Шаблон сохранён в библиотеку');
   };
   var useTemplate=function(tpl){
-    var t=Object.assign({},tpl.data,{id:_id++,title:'Задача из шаблона: '+tpl.name,
-      col:colsOf((tpl.data&&tpl.data.board)||'main')[0].id,due:iso(addDays(3)),
-      coms:[],time:null,attachments:[],pinned:false,fav:false});
+    var d=tpl.data||{};
+    var b=BOARDS[d.board]?d.board:'main';
+    var ch=channels[d.ch]?d.ch:Object.keys(channels)[0];
+    var t={
+      id:nextTaskId(),
+      board:b,
+      col:colsOf(b)[0].id,
+      title:tpl.name,
+      desc:tpl.desc||'',
+      ch:ch,
+      who:me||Object.keys(members)[0],
+      pr:PR[d.pr]?d.pr:'mid',
+      due:iso(addDays(3)),
+      sub:(d.sub||[]).map(function(s){return {t:s.t,done:false};}),
+      coms:[],
+      types:(d.types||[]).slice(),
+      repeat:d.repeat||'none',
+      time:null,
+      project:(d.project&&projects[d.project])?d.project:null,
+      attachments:[],
+      pinned:false,
+      fav:false
+    };
     setTasks(function(ts){return [t].concat(ts);});
     logEv('create','Создана из шаблона «'+tpl.name+'»');
     toast('Задача создана из шаблона');
@@ -476,7 +518,7 @@ function App(props){
       if(tt) openModal({mode:'edit',t:tt});
       return;
     }
-          var trig=e?e.currentTarget:null;
+    var trig=e?e.currentTarget:null;
     setQuickDD(function(qd){
       if(qd&&qd.field===field&&qd.taskId===taskId) return null;
       return {field:field,taskId:taskId,target:trig};
@@ -519,11 +561,25 @@ function App(props){
     setSelectedIds(function(s){return s.includes(id)?s.filter(function(x){return x!==id;}):s.concat([id]);});
   };
   var clearSelection=function(){setSelectedIds([]);};
-  var massMoveTo=function(col){
-    setTasks(function(ts){
-      return ts.map(function(x){return selectedIds.includes(x.id)?Object.assign({},x,{col:col}):x;});
+  var massMoveTo=function(colOrTitle){
+    var targets={};
+    tasks.forEach(function(x){
+      if(!selectedIds.includes(x.id)) return;
+      var bCols=colsOf(x.board||'main');
+      var target=isMineView
+        ? bCols.find(function(c){return c.t===colOrTitle;})
+        : bCols.find(function(c){return c.id===colOrTitle;});
+      if(target) targets[x.id]=target.id;
     });
-    toast('Перемещено задач: '+selectedIds.length);
+    var moved=Object.keys(targets).length;
+    if(moved){
+      setTasks(function(ts){
+        return ts.map(function(x){return targets[x.id]?Object.assign({},x,{col:targets[x.id]}):x;});
+      });
+      toast('Перемещено задач: '+moved);
+    } else {
+      toast('Для выбранных задач нет такого статуса на их досках',null,'warn');
+    }
     clearSelection();
   };
   var massDelete=function(){
@@ -546,16 +602,12 @@ function App(props){
       var t=tasks.find(function(x){return x.id===item.id;});
       if(t) openModal({mode:'edit',t:t});
     } else if(item.kind==='view') setView(item.id);
-    else if(item.kind==='channel') setChF([item.id]);
-    else if(item.kind==='project') setPrjF([item.id]);
+    else if(item.kind==='channel'){ setChF([item.id]); if(!isBoardLike) setView('board'); }
+    else if(item.kind==='project'){ setPrjF([item.id]); if(!isBoardLike) setView('board'); }
     else if(item.kind==='action'&&item.id==='new') openModal({mode:'new',board:'main'});
   };
 
   /* производные для доски */
-  var isBoardView=view==='board'||view==='photo'||view==='video';
-  var isMineView=view==='mine';
-  var isBoardLike=isBoardView||isMineView;
-  var bkey=view==='board'?'main':view;
   var MINE_COLS=(function(){
     var seen={},out=[];
     Object.keys(BOARD_COLS).forEach(function(b){
@@ -623,7 +675,8 @@ function App(props){
           el('h5',null,'Проекты'),
           Object.entries(projects).filter(function(e){return !e[1].archived;}).slice(0,6).map(function(e){
             var k=e[0],p=e[1];
-            return el('button',{key:k,className:'srow',title:p.goal||'Без цели',onClick:function(){setPrjF([k]);setView('board');}},
+            return el('button',{key:k,className:'srow'+(prjF.includes(k)?' on':''),title:p.goal||'Без цели',
+              onClick:function(){toggle(k,prjF,setPrjF);if(!isBoardLike)setView('board');}},
               el('span',{className:'dot',style:{background:p.c}}),
               el('span',{style:{overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap',flex:1}},p.name),
               el('span',{className:'cnt'},tasks.filter(function(t){return t.project===k&&!isDone(t);}).length));
@@ -696,7 +749,9 @@ function App(props){
               el('select',{className:'sortsel',style:{padding:'6px 10px',fontSize:11},value:'',
                 onChange:function(e){if(e.target.value)massMoveTo(e.target.value);e.target.value='';}},
                 el('option',{value:''},'Переместить…'),
-                colsOf(bkey).map(function(c){return el('option',{key:c.id,value:c.id},c.t);})
+                (isMineView?MINE_COLS:colsOf(bkey)).map(function(c){
+                  return el('option',{key:c.id,value:isMineView?c.t:c.id},c.t);
+                })
               ),
               el('button',{className:'btn xs danger',onClick:massDelete},el(Icon,{d:IC.trash,size:11}),'Удалить'),
               el('button',{className:'btn xs ghost',onClick:clearSelection},'Снять')
@@ -804,7 +859,7 @@ function App(props){
                 el('small',null,group==='day'?'группировка по дням':'группировка по статусу'))
             )
           ),
-          btVisible.some(function(t){return t.pinned&&!isDone(t);})&&
+          mode==='board' && btVisible.some(function(t){return t.pinned&&!isDone(t);})&&
             el('div',{className:'pinned'},
               el('h3',null,el(Icon,{d:IC.pin,size:13}),'Закреплённые'),
               el('div',{className:'pinned-grid'},
@@ -838,7 +893,7 @@ function App(props){
                   moveTo(id,cid);
                 },
                 onPin:togglePin,onFav:toggleFav,onFieldClick:handleFieldClick,
-                                selectedIds:selectedIds,onToggleSelect:toggleSelect,onShiftClick:toggleSelect,
+                selectedIds:selectedIds,onToggleSelect:toggleSelect,onShiftClick:toggleSelect,
                 onPatch:patchTask})
             : btSorted.length>0
               ? (group==='status'
@@ -877,7 +932,10 @@ function App(props){
           onNew:function(d){openModal({mode:'new',board:'main',due:d});}}),
         view==='stats'&&el(StatsView,{tasks:tasks}),
         view==='tpl'&&el(TemplatesView,{templates:templates,onUse:useTemplate,
-          onDelete:delTemplate,onCreate:function(){openModal({mode:'new',board:'main'});}}),
+          onDelete:delTemplate,onCreate:function(){
+            openModal({mode:'new',board:'main'});
+            toast('Заполните задачу и нажмите «Шаблон» внизу формы');
+          }}),
         view==='files'&&el(FilesView,{tasks:tasks,
           onOpenTask:function(t){openModal({mode:'edit',t:t});},toast:toast}),
         view==='feed'&&el(FeedView,{log:log,onClear:function(){setLog([]);toast('История очищена');}}),
