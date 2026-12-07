@@ -118,13 +118,13 @@ function Popover(props){
   var target=props.target, onClose=props.onClose, width=props.width||260;
   var ref=useRef(null);
   var st=useState(null), pos=st[0], setPos=st[1];
-  useEffect(function(){
+useEffect(function(){
     var h=function(e){
       if(ref.current&&!ref.current.contains(e.target)&&target&&!target.contains(e.target)) onClose();
     };
-    setTimeout(function(){document.addEventListener('mousedown',h);},50);
-    return function(){document.removeEventListener('mousedown',h);};
-  },[]);
+    var tid=setTimeout(function(){document.addEventListener('mousedown',h);},50);
+    return function(){clearTimeout(tid);document.removeEventListener('mousedown',h);};
+  },[target,onClose]);
   var measure=function(){
     if(!target||!ref.current) return;
     var r=target.getBoundingClientRect();
@@ -159,17 +159,19 @@ function Popover(props){
 
 function InlineText(props){
   var value=props.value||'', multiline=props.multiline, onSave=props.onSave,
-      placeholder=props.placeholder, tag=props.tag||'span', extraStyle=props.style;
+      placeholder=props.placeholder, tag=props.tag||'span', extraStyle=props.style,
+      className=props.className, allowEmpty=!!props.allowEmpty;
   var st=useState(false), editing=st[0], setEditing=st[1];
   var sv=useState(value), v=sv[0], setV=sv[1];
   useEffect(function(){ if(!editing) setV(value); },[value,editing]);
   var commit=function(){
     setEditing(false);
     var nv=v.trim();
-    if(nv&&nv!==value) onSave(nv); else setV(value);
+    if((allowEmpty||nv)&&nv!==value) onSave(nv); else setV(value);
   };
   if(!editing){
     return React.createElement(tag,{
+      className:className,
       style:Object.assign({cursor:'text'},extraStyle),
       title:'Кликните, чтобы изменить',
       onClick:function(e){e.stopPropagation();setEditing(true);}},
@@ -379,7 +381,9 @@ function TaskCard(props){
       if(e.shiftKey){e.preventDefault();onShiftClick&&onShiftClick(t.id);return;}
       onEdit(t);
     },
-    onDragStart:function(e){
+   onDragStart:function(e){
+      var act=document.activeElement&&document.activeElement.tagName;
+      if(act==='INPUT'||act==='TEXTAREA'){e.preventDefault();return;}
       e.dataTransfer.setData('text/plain',String(t.id));
       e.dataTransfer.effectAllowed='move';
     }
@@ -435,7 +439,7 @@ function TaskCard(props){
       React.createElement(InlineText,{tag:'span',value:t.title,style:{flex:1,minWidth:0},
         onSave:function(v){onPatch(t.id,{title:v});}})
     ),
-    cardFields.desc&&React.createElement(InlineText,{tag:'p',className:'desc',multiline:true,
+cardFields.desc&&React.createElement(InlineText,{tag:'p',className:'desc',multiline:true,allowEmpty:true,
       value:t.desc||'',placeholder:'Добавить описание…',
       onSave:function(v){onPatch(t.id,{desc:v});}}),
     cardFields.types&&t.types&&t.types.length>0&&React.createElement('div',{className:'ctypes'},
@@ -455,7 +459,7 @@ function TaskCard(props){
         onClick:function(e){openPop('types',e);}
       },'+'+(t.types.length-3))
     ),
-    cardFields.photos!==false&&el(PhotoStrip,{t:t}),
+    cardFields.photos!==false&&React.createElement(PhotoStrip,{t:t}),
     cardFields.subtasks&&t.sub.length>0&&React.createElement('div',{className:'subbar',
       style:{cursor:'pointer'},title:'Изменить чек-лист',
       onClick:function(e){openPop('subs',e);}},
