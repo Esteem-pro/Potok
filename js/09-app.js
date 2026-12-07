@@ -2,36 +2,14 @@
 // Главный компонент приложения + синхронизация с Firebase RTDB + роли
 
 var el = React.createElement;
-function MineHead(props){
-  var ctx=useCtx();
-  var members=ctx.members, me=ctx.me;
-  var tasks=props.tasks;
-  var m=members[me]||{name:'—'};
-  var my=tasks.filter(function(t){return t.who===me;});
-  var active=my.filter(function(t){return !isDone(t);});
-  var overdue=active.filter(function(t){return daysLeft(t.due)<0;}).length;
-  var hot=active.filter(function(t){var dl=daysLeft(t.due);return dl>=0&&dl<=2;}).length;
-  var done=my.filter(function(t){return isDone(t);}).length;
-  return el('div',{className:'mhead'},
-    el(Avatar,{id:me,size:48}),
-    el('div',null,
-      el('h3',null,'Задачи — '+m.name),
-      el('small',null,'Все доски: основная, фото и видео.')
-    ),
-    el('div',{className:'mstats'},
-      el('div',{className:'mstat'},el('b',{style:{color:'var(--blue)'}},active.length),el('span',null,'активных')),
-      el('div',{className:'mstat'},el('b',{style:{color:'var(--amber)'}},hot),el('span',null,'горят')),
-      el('div',{className:'mstat'},el('b',{style:{color:'var(--red)'}},overdue),el('span',null,'просрочено')),
-      el('div',{className:'mstat'},el('b',{style:{color:'var(--green)'}},done),el('span',null,'готово'))
-    )
-  );
-}
 function App(props){
   var authUser=props.authUser||null;
   var onSignOut=props.onSignOut||function(){};
   var saved = useRef(loadState()).current || {};
 
-  var r1=useState('board'),view=r1[0],setView=r1[1];
+ var r1=useState('mine'),view=r1[0],setView=r1[1];
+  var rSide=useState(function(){return window.innerWidth>1040;}),sideOpen=rSide[0],setSideOpen=rSide[1];
+  var goView=function(v){setView(v);if(window.innerWidth<=1040)setSideOpen(false);};
   var r2=useState(saved.ui&&saved.ui.mode||'board'),mode=r2[0],setMode=r2[1];
   var r3=useState(saved.ui&&saved.ui.group||'status'),group=r3[0],setGroup=r3[1];
   var r4=useState(saved.ui&&saved.ui.sort||'due-asc'),sort=r4[0],setSort=r4[1];
@@ -49,10 +27,8 @@ function App(props){
     var src=saved.members&&Object.keys(saved.members).length?saved.members:DEFAULT_MEMBERS;
     return saved.me&&src[saved.me]?saved.me:Object.keys(src)[0];
   }),me=r10[0],setMe=r10[1];
-  var r11=useState(saved.sprint||DEFAULT_SPRINT),sprint=r11[0],setSprint=r11[1];
-  var r12=useState(saved.projects&&Object.keys(saved.projects).length?saved.projects:DEFAULT_PROJECTS),projects=r12[0],setProjects=r12[1];
+var r12=useState(saved.projects&&Object.keys(saved.projects).length?saved.projects:DEFAULT_PROJECTS),projects=r12[0],setProjects=r12[1];
   var r13=useState(saved.taskTypes&&Object.keys(saved.taskTypes).length?saved.taskTypes:DEFAULT_TASK_TYPES),taskTypes=r13[0],setTaskTypes=r13[1];
-  var r14=useState(saved.templates&&saved.templates.length?saved.templates:DEFAULT_TEMPLATES),templates=r14[0],setTemplates=r14[1];
   var r15=useState(saved.cardFields||DEFAULT_CARD_FIELDS),cardFields=r15[0],setCardFields=r15[1];
   var r16=useState(saved.scratch||''),scratch=r16[0],setScratch=r16[1];
   var r17=useState(''),q=r17[0],setQ=r17[1];
@@ -76,15 +52,15 @@ function App(props){
     document.documentElement.classList.toggle('dark',theme==='dark');
   },[theme]);
 
-  useEffect(function(){
+useEffect(function(){
     try{
       localStorage.setItem(LS_KEY,JSON.stringify({
-        tasks:tasks,log:log,channels:channels,members:members,me:me,sprint:sprint,
-        projects:projects,taskTypes:taskTypes,templates:templates,cardFields:cardFields,
+        tasks:tasks,log:log,channels:channels,members:members,me:me,
+        projects:projects,taskTypes:taskTypes,cardFields:cardFields,
         scratch:scratch,theme:theme,ui:{mode:mode,group:group,sort:sort}
       }));
     }catch(e){}
-  },[tasks,log,channels,members,me,sprint,projects,taskTypes,templates,cardFields,scratch,theme,mode,group,sort]);
+  },[tasks,log,channels,members,me,projects,taskTypes,cardFields,scratch,theme,mode,group,sort]);
 
   /* ===== FIREBASE RTDB ===== */
   var fbEnabled=!!(window.firebase&&window.FIREBASE_CONFIG&&window.FIREBASE_CONFIG.databaseURL);
@@ -107,12 +83,10 @@ function App(props){
           var arr=Array.isArray(v.tasks)?v.tasks:Object.values(v.tasks);
           setTasks(arr.filter(Boolean).map(function(t){return normTask(t,true);}));
         }
-        if(v.channels&&Object.keys(v.channels).length) setChannels(v.channels);
+if(v.channels&&Object.keys(v.channels).length) setChannels(v.channels);
         if(v.members&&Object.keys(v.members).length) setMembers(v.members);
-        if(v.sprint) setSprint(v.sprint);
         if(v.projects) setProjects(v.projects);
         if(v.taskTypes) setTaskTypes(v.taskTypes);
-        if(Array.isArray(v.templates)) setTemplates(v.templates);
         if(Array.isArray(v.log)) setLog(v.log);
         setTimeout(function(){fbSilent.current=false;},400);
       };
@@ -125,16 +99,16 @@ function App(props){
       setFbSynced(true);
     }
   },[]);
-  useEffect(function(){
+useEffect(function(){
     if(!fbEnabled||!fbRef.current||!fbReady.current||fbSilent.current) return;
     var t=setTimeout(function(){
       try{
-        fbRef.current.set({tasks:tasks,channels:channels,members:members,sprint:sprint,
-          projects:projects,taskTypes:taskTypes,templates:templates,log:log.slice(0,60)});
+        fbRef.current.set({tasks:tasks,channels:channels,members:members,
+          projects:projects,taskTypes:taskTypes,log:log.slice(0,60)});
       }catch(e){}
     },800);
     return function(){clearTimeout(t);};
-  },[tasks,channels,members,sprint,projects,taskTypes,templates,log]);
+  },[tasks,channels,members,projects,taskTypes,log]);
 
   /* тик таймеров */
   var anyRunning=useMemo(function(){
@@ -244,7 +218,7 @@ function App(props){
   /* горячие клавиши */
   useEffect(function(){
     var h=function(e){
-      if(e.key==='Escape'){setNotifOpen(false);setCmdOpen(false);setQuickDD(null);return;}
+      if(e.key==='Escape'){setNotifOpen(false);setCmdOpen(false);setQuickDD(null);if(window.innerWidth<=1040)setSideOpen(false);return;}
       var tag=(e.target.tagName||'').toLowerCase();
       var inInput=tag==='input'||tag==='textarea'||tag==='select';
       if(e.metaKey||e.ctrlKey){
@@ -258,8 +232,8 @@ function App(props){
       else if(e.key==='n'||e.key==='т') openModal({mode:'new',board:'main'});
       else if(e.key==='t'||e.key==='е') setTheme(function(t){return t==='dark'?'light':'dark';});
       else{
-        var v={'1':'board','2':'photo','3':'video','4':'mine','5':'cal','6':'stats','7':'files','8':'feed','9':'admin','0':'fav'}[e.key];
-        if(v) setView(v);
+        var v={'1':'mine','2':'photo','3':'video','4':'board','5':'cal','6':'stats','7':'files','8':'feed','9':'admin','0':'fav'}[e.key];
+        if(v) goView(v);
       }
     };
     window.addEventListener('keydown',h);
@@ -328,10 +302,9 @@ function App(props){
     return fns[sort]||function(){return 0;};
   },[sort,channels,members]);
 
-  var favCount=useMemo(function(){
+ var favCount=useMemo(function(){
     return tasks.filter(function(t){return t.fav&&!isDone(t);}).length;
   },[tasks]);
-  var tplCount=templates.length;
 
   var notif=useMemo(function(){
     var open=tasks.filter(function(t){return !isDone(t);});
@@ -456,57 +429,13 @@ function App(props){
       logEv('create','Восстановлена «'+t.title+'»');
     }});
   };
-  var saveAsTemplate=function(t){
-    var name=prompt('Название шаблона:',t.title);
-    if(!name) return;
-    var tpl={id:'tpl'+Date.now(),name:name,desc:t.desc,
-      data:{board:t.board,ch:t.ch,pr:t.pr,types:(t.types||[]).slice(),
-        sub:(t.sub||[]).map(function(s){return {t:s.t,done:false};}),
-        repeat:t.repeat,project:t.project}};
-    setTemplates(function(ts){return [tpl].concat(ts);});
-    logEv('admin','Создан шаблон «'+name+'»');
-    toast('Шаблон сохранён в библиотеку');
-  };
-  var useTemplate=function(tpl){
-    var d=tpl.data||{};
-    var b=BOARDS[d.board]?d.board:'main';
-    var ch=channels[d.ch]?d.ch:Object.keys(channels)[0];
-    var t={
-      id:nextTaskId(),
-      board:b,
-      col:colsOf(b)[0].id,
-      title:tpl.name,
-      desc:tpl.desc||'',
-      ch:ch,
-      who:me||Object.keys(members)[0],
-      pr:PR[d.pr]?d.pr:'mid',
-      due:iso(addDays(3)),
-      sub:(d.sub||[]).map(function(s){return {t:s.t,done:false};}),
-      coms:[],
-      types:(d.types||[]).slice(),
-      repeat:d.repeat||'none',
-      time:null,
-      project:(d.project&&projects[d.project])?d.project:null,
-      attachments:[],
-      pinned:false,
-      fav:false
-    };
-    setTasks(function(ts){return [t].concat(ts);});
-    logEv('create','Создана из шаблона «'+tpl.name+'»');
-    toast('Задача создана из шаблона');
-    openModal({mode:'edit',t:t});
-  };
-  var delTemplate=function(id){
-    setTemplates(function(ts){return ts.filter(function(x){return x.id!==id;});});
-    toast('Шаблон удалён');
-  };
-  var resetDemo=function(){
+var resetDemo=function(){
     try{localStorage.removeItem(LS_KEY);}catch(e){}
     setTasks(SEED.map(normTask)); setLog(SEED_LOG);
     setChannels(DEFAULT_CHANNELS); setMembers(DEFAULT_MEMBERS);
     setProjects(DEFAULT_PROJECTS); setTaskTypes(DEFAULT_TASK_TYPES);
-    setTemplates(DEFAULT_TEMPLATES); setCardFields(DEFAULT_CARD_FIELDS);
-    setScratch(''); setMe('ak'); setSprint(DEFAULT_SPRINT);
+    setCardFields(DEFAULT_CARD_FIELDS);
+    setScratch(''); setMe('ak');
     resetF(); setSelectedIds([]);
     toast('Демо-данные восстановлены');
   };
@@ -630,9 +559,9 @@ function App(props){
   },[btVisible,sortFn]);
   var runningTask=tasks.find(function(t){return t.time&&t.time.run;});
 
-  var VIEW_H={board:'Основная доска',photo:'Доска · Фото',video:'Доска · Видео',mine:'Мои задачи',
+var VIEW_H={board:'Основная доска',photo:'Доска · Фото',video:'Доска · Видео',mine:'Мои задачи',
     fav:'Избранное',cal:'Календарь дедлайнов',stats:'Аналитика',files:'Файлы команды',
-    tpl:'Шаблоны задач',feed:'История изменений',admin:'Админ-панель'};
+    feed:'История изменений',admin:'Админ-панель'};
 
   var NotifRow=function(t){
     var ch=channels[t.ch]||{c:'#98A29B'};
@@ -645,31 +574,32 @@ function App(props){
   };
 
   /* ===== РЕНДЕР ===== */
-  return el(Ctx.Provider,{value:ctx},
-    el('div',{className:'app'},
+return el(Ctx.Provider,{value:ctx},
+    el('div',{className:'app'+(sideOpen?'':' side-closed')},
+      el('div',{className:'side-back',onClick:function(){setSideOpen(false);}}),
       el('aside',{className:'side'},
         el('div',{className:'brand'},
           el('div',{className:'logo'},'П'),
-          el('div',null,el('b',null,'ПОТОК'),el('span',null,'marketing desk'))
+          el('div',null,el('b',null,'ПОТОК'),el('span',null,'marketing desk')),
+          el('button',{className:'side-x',title:'Закрыть меню',onClick:function(){setSideOpen(false);}},
+            el(Icon,{d:IC.x,size:15}))
         ),
         el('nav',{className:'nav'},
-          el('button',{className:view==='board'?'on':'',onClick:function(){setView('board');}},el(Icon,{d:IC.board}),'Доска'),
-          el('div',{className:'grp'},'Производство'),
-          el('button',{className:view==='photo'?'on':'',onClick:function(){setView('photo');}},el(Icon,{d:IC.camera}),'Фото'),
-          el('button',{className:view==='video'?'on':'',onClick:function(){setView('video');}},el(Icon,{d:IC.video}),'Видео'),
-          el('div',{className:'grp'},'Остальное'),
-          el('button',{className:view==='mine'?'on':'',onClick:function(){setView('mine');}},el(Icon,{d:IC.user}),'Мои задачи',
+          el('button',{className:view==='mine'?'on':'',onClick:function(){goView('mine');}},el(Icon,{d:IC.user}),'Мои задачи',
             tasks.filter(function(t){return t.who===me&&!isDone(t);}).length>0&&
               el('span',{className:'cnt'},tasks.filter(function(t){return t.who===me&&!isDone(t);}).length)),
-          el('button',{className:view==='fav'?'on':'',onClick:function(){setView('fav');}},el(Icon,{d:IC.star}),'Избранное',
+          el('div',{className:'grp'},'Производство'),
+          el('button',{className:view==='photo'?'on':'',onClick:function(){goView('photo');}},el(Icon,{d:IC.camera}),'Фото'),
+          el('button',{className:view==='video'?'on':'',onClick:function(){goView('video');}},el(Icon,{d:IC.video}),'Видео'),
+          el('div',{className:'grp'},'Остальное'),
+          el('button',{className:view==='board'?'on':'',onClick:function(){goView('board');}},el(Icon,{d:IC.board}),'Доска'),
+          el('button',{className:view==='fav'?'on':'',onClick:function(){goView('fav');}},el(Icon,{d:IC.star}),'Избранное',
             favCount>0&&el('span',{className:'cnt'},favCount)),
-          el('button',{className:view==='cal'?'on':'',onClick:function(){setView('cal');}},el(Icon,{d:IC.cal}),'Календарь'),
-          el('button',{className:view==='stats'?'on':'',onClick:function(){setView('stats');}},el(Icon,{d:IC.chart}),'Аналитика'),
-          el('button',{className:view==='tpl'?'on':'',onClick:function(){setView('tpl');}},el(Icon,{d:IC.template}),'Шаблоны',
-            tplCount>0&&el('span',{className:'cnt'},tplCount)),
-          el('button',{className:view==='files'?'on':'',onClick:function(){setView('files');}},el(Icon,{d:IC.folder}),'Файлы'),
-          el('button',{className:view==='feed'?'on':'',onClick:function(){setView('feed');}},el(Icon,{d:IC.clock}),'История'),
-          el('button',{className:view==='admin'?'on':'',onClick:function(){setView('admin');}},el(Icon,{d:IC.shield}),'Админ-панель')
+          el('button',{className:view==='cal'?'on':'',onClick:function(){goView('cal');}},el(Icon,{d:IC.cal}),'Календарь'),
+          el('button',{className:view==='stats'?'on':'',onClick:function(){goView('stats');}},el(Icon,{d:IC.chart}),'Аналитика'),
+          el('button',{className:view==='files'?'on':'',onClick:function(){goView('files');}},el(Icon,{d:IC.folder}),'Файлы'),
+          el('button',{className:view==='feed'?'on':'',onClick:function(){goView('feed');}},el(Icon,{d:IC.clock}),'История'),
+          el('button',{className:view==='admin'?'on':'',onClick:function(){goView('admin');}},el(Icon,{d:IC.shield}),'Админ-панель')
         ),
         el('div',{className:'sb'},
           el('h5',null,'Проекты'),
@@ -700,14 +630,7 @@ function App(props){
               el('span',{className:'cnt'},tasks.filter(function(t){return t.who===k&&!isDone(t);}).length));
           })
         ),
-        el('div',{className:'sprint'},
-          el('div',{className:'live'},el('span',{className:'pulse'}),'Кампания активна'),
-          el('b',null,sprint.name.length>20?sprint.name.slice(0,20)+'…':sprint.name),
-          el('small',null,fmt(pdate(sprint.start))+' — '+fmt(pdate(sprint.end)),
-            el('br'),Math.max(0,Math.round((pdate(sprint.end)-today())/DAY))+' дней до конца'),
-          sprint.goal&&el('div',{className:'sprint-goal'},'🎯 '+sprint.goal),
-          fbEnabled&&el('div',{className:'sprint-goal'},'☁️ Синхронизация: Firebase')
-        ),
+fbEnabled&&el('div',{className:'sync-badge'},'☁️ Синхронизация: Firebase'),
         el('div',{className:'scratch'},
           el('h5',null,el(Icon,{d:IC.note,size:12}),'Заметки'),
           el('textarea',{placeholder:'Быстрые мысли, идеи, список дел…',value:scratch,
@@ -719,10 +642,15 @@ function App(props){
           el('b',null,'T'),' тема · ',el('b',null,'1–9'),' разделы')
       ),
       el('main',{className:'main'},
-        el('header',{className:'topbar'},
-          el('div',null,
-            el('span',{className:'kicker'},el('i'),'Поток · команда маркетинга'),
-            el('h1',null,VIEW_H[view],el('em',null,'.'))
+      el('header',{className:'topbar'},
+          el('div',{className:'top-left'},
+            el('button',{className:'burger',title:sideOpen?'Скрыть меню':'Открыть меню',
+              onClick:function(){setSideOpen(function(o){return !o;});}},
+              el(Icon,{d:IC.list,size:18,sw:2})),
+            el('div',null,
+              el('span',{className:'kicker'},el('i'),'Поток · команда маркетинга'),
+              el('h1',null,VIEW_H[view],el('em',null,'.'))
+            )
           ),
           el('div',{className:'tools'},
             isBoardLike&&el(React.Fragment,null,
@@ -818,8 +746,7 @@ function App(props){
             el('button',{onClick:function(){setDueF('all');}},el(Icon,{d:IC.x,size:10,sw:2.6}))),
           el('button',{className:'achip clear',onClick:resetF},'Сбросить всё')
         ),
-        isBoardLike&&el(React.Fragment,null,
-          isMineView&&el(MineHead,{tasks:tasks}),
+       isBoardLike&&el(React.Fragment,null,
           el('div',{className:'ctrl'},
             el('div',{className:'vseg'},
               el('button',{className:mode==='board'?'on':'',onClick:function(){setMode('board');}},el(Icon,{d:IC.kanban,size:13}),'Доска'),
@@ -931,17 +858,12 @@ function App(props){
           onEdit:function(t){openModal({mode:'edit',t:t});},
           onNew:function(d){openModal({mode:'new',board:'main',due:d});}}),
         view==='stats'&&el(StatsView,{tasks:tasks}),
-        view==='tpl'&&el(TemplatesView,{templates:templates,onUse:useTemplate,
-          onDelete:delTemplate,onCreate:function(){
-            openModal({mode:'new',board:'main'});
-            toast('Заполните задачу и нажмите «Шаблон» внизу формы');
-          }}),
-        view==='files'&&el(FilesView,{tasks:tasks,
+view==='files'&&el(FilesView,{tasks:tasks,
           onOpenTask:function(t){openModal({mode:'edit',t:t});},toast:toast}),
         view==='feed'&&el(FeedView,{log:log,onClear:function(){setLog([]);toast('История очищена');}}),
         view==='admin'&&((members[me]||{}).role==='admin'
           ? el(AdminView,{tasks:tasks,setTasks:setTasks,channels:channels,setChannels:setChannels,
-              members:members,setMembers:setMembers,me:me,setMe:setMe,sprint:sprint,setSprint:setSprint,
+              members:members,setMembers:setMembers,me:me,setMe:setMe,
               projects:projects,setProjects:setProjects,taskTypes:taskTypes,setTaskTypes:setTaskTypes,
               setChF:setChF,setWhoF:setWhoF,logEv:logEv,toast:toast,resetDemo:resetDemo,
               authUser:authUser,onSignOut:onSignOut})
@@ -952,7 +874,7 @@ function App(props){
         live:modal.mode==='edit'?(tasks.find(function(x){return x.id===modal.t.id;})||modal.t):null,
         defaultBoard:modal.board,defaultCol:modal.col,defaultDue:modal.due,
         onClose:function(){setModal(null);},
-        onSave:saveTask,onDelete:deleteTask,onSaveAsTemplate:saveAsTemplate,
+        onSave:saveTask,onDelete:deleteTask,
         createType:createType,onAutoSave:autoSave,onCreate:createDraft}),
       showCardSettings&&el(CardSettings,{cardFields:cardFields,setCardFields:setCardFields,
         onClose:function(){setShowCardSettings(false);}}),
