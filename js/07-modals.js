@@ -75,8 +75,8 @@ function QuickDropdown(props){
     var h=function(e){
       if(ref.current&&!ref.current.contains(e.target)&&target&&!target.contains(e.target)) onClose();
     };
-    setTimeout(function(){document.addEventListener('mousedown',h);},100);
-    return function(){document.removeEventListener('mousedown',h);};
+    var tid=setTimeout(function(){document.addEventListener('mousedown',h);},100);
+    return function(){clearTimeout(tid);document.removeEventListener('mousedown',h);};
   },[onClose,target]);
   var measure=function(){
     if(!target||!ref.current) return;
@@ -167,8 +167,9 @@ function TaskModal(props){
   var fRef=useRef(f); fRef.current=f;
   var autoRef=useRef(onAutoSave); autoRef.current=onAutoSave;
   var createRef=useRef(onCreate); createRef.current=onCreate;
-  var saveTimer=useRef(null);
+var saveTimer=useRef(null);
   var mounted=useRef(false);
+  var deletedRef=useRef(false);
 
   useEffect(function(){
     if(!mounted.current){mounted.current=true;return;}
@@ -189,6 +190,7 @@ function TaskModal(props){
   useEffect(function(){
     return function(){
       if(saveTimer.current) clearTimeout(saveTimer.current);
+      if(deletedRef.current) return;
       var cur=fRef.current;
       if(cur&&cur.title.trim()){
         if(!cur.id){ createRef.current(Object.assign({},cur)); }
@@ -210,8 +212,8 @@ function TaskModal(props){
   var submitType=function(){
     var label=ttInput.trim(); if(!label)return;
     var match=Object.entries(taskTypes).find(function(e){return e[1].label.toLowerCase()===label.toLowerCase();});
-    if(match) toggleType(match[0]);
-    else if(createType) toggleType(createType(label));
+if(match) toggleType(match[0]);
+    else if(createType) toggleType(createType(label, ttColor));
     setTtInput('');
   };
   var addCom=function(){
@@ -326,9 +328,9 @@ function TaskModal(props){
         ),
 
         el('div',{className:'mrow c3'},
-          el('div',{className:'msec'},
+        el('div',{className:'msec'},
             el('label',null,'Дедлайн'),
-            el('input',{type:'date',value:f.due,onChange:function(e){set('due',e.target.value);}})
+            el('input',{type:'date',value:f.due,onChange:function(e){if(e.target.value) set('due',e.target.value);}})
           ),
           el('div',{className:'msec'},
             el('label',null,'Повтор'),
@@ -419,7 +421,7 @@ function TaskModal(props){
         )
       ),
       el('div',{className:'mfoot'},
-        init&&el('button',{className:'btn danger',onClick:function(){onDelete(init.id);}},
+        init&&el('button',{className:'btn danger',onClick:function(){deletedRef.current=true;onDelete(init.id);}},
           el(Icon,{d:IC.trash,size:14}),'Удалить'),
         init&&el('button',{className:'btn ghost',title:'Сохранить как шаблон',
           onClick:function(){onSaveAsTemplate(init);}},
