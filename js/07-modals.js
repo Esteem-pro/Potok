@@ -116,7 +116,7 @@ function QuickDropdown(props){
 function TaskModal(props){
   var init=props.init, live=props.live, defaultBoard=props.defaultBoard, defaultCol=props.defaultCol,
       defaultDue=props.defaultDue, onClose=props.onClose, onSave=props.onSave, onDelete=props.onDelete,
-      onSaveAsTemplate=props.onSaveAsTemplate, createType=props.createType,
+      createType=props.createType,
       onAutoSave=props.onAutoSave, onCreate=props.onCreate;
   var ctx=useCtx();
   var channels=ctx.channels, members=ctx.members, me=ctx.me, now=ctx.now,
@@ -423,9 +423,6 @@ if(match) toggleType(match[0]);
       el('div',{className:'mfoot'},
         init&&el('button',{className:'btn danger',onClick:function(){deletedRef.current=true;onDelete(init.id);}},
           el(Icon,{d:IC.trash,size:14}),'Удалить'),
-        init&&el('button',{className:'btn ghost',title:'Сохранить как шаблон',
-          onClick:function(){onSaveAsTemplate(init);}},
-          el(Icon,{d:IC.template,size:14}),'Шаблон'),
         el('span',{style:{flex:1}}),
         el('span',{className:'asub',style:{marginRight:8}},'Автосохранение включено'),
         el('button',{className:'btn ghost',onClick:onClose},'Закрыть')
