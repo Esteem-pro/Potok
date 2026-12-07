@@ -18,14 +18,20 @@ function CalendarView(props){
   var cells=[];
   for(var i=0;i<rows*7;i++){var dd=new Date(start);dd.setDate(start.getDate()+i);cells.push(dd);}
   var byDay=function(d){return tasks.filter(function(t){return t.due===iso(d);});};
-  var monthN=tasks.filter(function(t){var d=pdate(t.due);return d.getMonth()===cur.m&&d.getFullYear()===cur.y;}).length;
+ var monthN=tasks.filter(function(t){var d=pdate(t.due);return d.getMonth()===cur.m&&d.getFullYear()===cur.y;}).length;
+  var pluralDeadline=function(n){
+    var m10=n%10, m100=n%100;
+    if(m10===1&&m100!==11) return 'дедлайн';
+    if(m10>=2&&m10<=4&&(m100<12||m100>14)) return 'дедлайна';
+    return 'дедлайнов';
+  };
 
   return el('div',{className:'cal'},
     el('div',{className:'cal-head'},
       el('button',{className:'cal-nav',title:'Предыдущий месяц',onClick:function(){shift(-1);}},el(Icon,{d:IC.left,size:15})),
       el('button',{className:'cal-nav',title:'Следующий месяц',onClick:function(){shift(1);}},el(Icon,{d:IC.right,size:15})),
       el('h3',null,MONTHS[cur.m]+' '+cur.y),
-      el('span',{className:'cal-cnt'},monthN+' дедлайн'+(monthN===1?'':(monthN<5?'а':'ов'))+' в месяце'),
+      el('span',{className:'cal-cnt'},monthN+' '+pluralDeadline(monthN)+' в месяце'),
       el('div',{className:'legend'},
         Object.values(channels).map(function(c){
           return el('span',{key:c.label},el('span',{className:'dot',style:{background:c.c}}),c.label);
@@ -320,7 +326,8 @@ function AdminView(props){
   var sCC=useState('#2E6BFF'),chColor=sCC[0],setChColor=sCC[1];
   var sPC=useState('#FF5A2D'),prColor=sPC[0],setPrColor=sPC[1];
   var sTC=useState('#2E6BFF'),ttColor=sTC[0],setTtColor=sTC[1];
-  var sS=useState(Object.assign({},sprint)),sp=sS[0],setSp=sS[1];
+  var sS=useState(Object.assign({},sprint)),sp=sS[0],setSp=sS[1];   
+  useEffect(function(){ setSp(Object.assign({},sprint)); },[sprint]);
   var sCf=useState(null),confirm=sCf[0],setConfirm=sCf[1];
   var fileRef=useRef(null);
   var authUser=props.authUser, onSignOut=props.onSignOut;
@@ -337,7 +344,12 @@ function AdminView(props){
     setMembers(function(m){var o=Object.assign({},m);o[id]={name:name,short:short,ini:ini,c:c,role:'member'};return o;});
     setNewM(''); logEv('admin','Админ: добавлен сотрудник '+name); toast('Сотрудник добавлен: '+name);
   };
-  var setRole=function(k,role){
+var setRole=function(k,role){
+    var admins=Object.values(members).filter(function(m){return m.role==='admin';}).length;
+    if(members[k].role==='admin'&&role!=='admin'&&admins<=1){
+      toast('Должен остаться хотя бы один администратор',null,'warn');
+      return;
+    }
     setMembers(function(mm){var o=Object.assign({},mm);o[k]=Object.assign({},mm[k],{role:role});return o;});
     logEv('admin','Админ: '+members[k].name+' теперь '+(role==='admin'?'администратор':'участник'));
     toast(role==='admin'?'Права администратора выданы':'Права понижены до участника');
@@ -354,8 +366,12 @@ function AdminView(props){
     logEv('admin','Админ: удалён сотрудник '+nm+(target?' — задачи переданы':''));
     toast('Сотрудник удалён');
   };
-  var askDelMember=function(k){
+var askDelMember=function(k){
     if(Object.keys(members).length<=1){toast('Нельзя удалить последнего сотрудника');return;}
+    var admins=Object.values(members).filter(function(m){return m.role==='admin';}).length;
+    if(members[k].role==='admin'&&admins<=1){
+      toast('Нельзя удалить последнего администратора',null,'warn');return;
+    }
     var n=tasks.filter(function(t){return t.who===k;}).length;
     var others=Object.entries(members).filter(function(e){return e[0]!==k;});
     if(n===0){doDelMember(k,null);return;}
@@ -418,8 +434,9 @@ function AdminView(props){
     setTaskTypes(function(tt){var o=Object.assign({},tt);delete o[k];return o;});
     logEv('admin','Админ: удалён тип задачи «'+label+'»'); toast('Тип «'+label+'» удалён');
   };
-  var saveSprint=function(){
+var saveSprint=function(){
     if(!sp.name.trim()){toast('Введите название');return;}
+    if(!sp.start||!sp.end){toast('Укажите даты начала и конца');return;}
     if(pdate(sp.start)>pdate(sp.end)){toast('Начало позже конца');return;}
     setSprint(Object.assign({},sp,{name:sp.name.trim()}));
     logEv('admin','Админ: обновлена кампания'); toast('Настройки сохранены');
@@ -446,6 +463,7 @@ function AdminView(props){
         if(!p||!Array.isArray(p.tasks)) throw new Error('bad');
         setTasks(p.tasks.map(normTask));
         if(p.channels&&Object.keys(p.channels).length) setChannels(p.channels);
+        if(p.members&&Object.keys(p.members).length) setMembers(p.members);
         if(p.projects) setProjects(p.projects);
         if(p.taskTypes) setTaskTypes(p.taskTypes);
         if(p.sprint) setSprint(p.sprint);
