@@ -238,7 +238,7 @@ function CardSettings(props){
       el('h3',null,'Настройки карточки'),
       el('p',{style:{color:'var(--mut)',marginBottom:16}},'Выберите поля, которые будут отображаться на карточке задачи:'),
       el('div',{style:{display:'flex',flexDirection:'column',gap:8}},
-        Object.keys(cardFields).map(function(key){
+        Object.keys(fieldLabels).map(function(key){
           var isVisible = cardFields[key] !== false;
           return el('label',{key:key,style:{display:'flex',alignItems:'center',gap:8,cursor:'pointer'}},
             el('input',{
