@@ -1,12 +1,17 @@
 // js/08-upload.js
 // Сжатие изображений, загрузка в Google Drive / Яндекс Диск, фото-компоненты
 
+var _loadedScripts = {};
 function loadScript(src){
-  return new Promise(function(resolve,reject){
+  if(_loadedScripts[src]) return _loadedScripts[src];
+  _loadedScripts[src] = new Promise(function(resolve,reject){
     var s=document.createElement('script');
-    s.src=src; s.onload=resolve; s.onerror=reject;
+    s.src=src;
+    s.onload=resolve;
+    s.onerror=function(e){ delete _loadedScripts[src]; reject(e); };
     document.head.appendChild(s);
   });
+  return _loadedScripts[src];
 }
 
 function compressImage(file, maxSide, quality){
@@ -91,8 +96,15 @@ function yandexUpload(dataUrl,name){
   var blob=dataUrlToBlob(dataUrl);
   var path='app:/potok/'+Date.now()+'_'+name;
   var H={Authorization:'OAuth '+token};
-  return fetch('https://cloud-api.yandex.net/v1/disk/resources/upload?path='+encodeURIComponent(path)+'&overwrite=true',{headers:H})
-    .then(function(r){return r.json();})
+return fetch('https://cloud-api.yandex.net/v1/disk/resources/upload?path='+encodeURIComponent(path)+'&overwrite=true',{headers:H})
+    .then(function(r){
+      if(r.status===401){
+        localStorage.removeItem('potok-yandex-token');
+        yandexLogin();
+        throw new Error('yandex token expired');
+      }
+      return r.json();
+    })
     .then(function(j){
       if(!j.href) throw new Error('no href');
       return fetch(j.href,{method:'PUT',body:blob});
