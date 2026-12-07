@@ -35,21 +35,6 @@ var DEFAULT_TASK_TYPES = {
   'report':    {label:'Отчёт',        c:'#5BA26B'},
 };
 
-var DEFAULT_TEMPLATES = [
-  {id:'tpl1',name:'SMM-пост',desc:'Шаблон поста для соцсетей',
-    data:{board:'main',ch:'smm',pr:'mid',types:['creative'],
-      sub:[{t:'Написать текст',done:false},{t:'Подобрать визуал',done:false},{t:'Согласовать',done:false}]}},
-  {id:'tpl2',name:'Еженедельный отчёт',desc:'Шаблон отчёта по каналам',
-    data:{board:'main',ch:'analytics',pr:'mid',types:['report','analytics'],
-      sub:[{t:'Собрать данные',done:false},{t:'Проанализировать',done:false},{t:'Оформить выводы',done:false}],
-      repeat:'weekly'}},
-  {id:'tpl3',name:'Запуск таргета',desc:'Полный цикл рекламной кампании',
-    data:{board:'main',ch:'perf',pr:'high',types:['launch','analytics'],
-      sub:[{t:'Сегменты аудитории',done:false},{t:'Креативы',done:false},{t:'Настройка в кабинете',done:false},{t:'Запуск и мониторинг',done:false}]}},
-];
-
-var DEFAULT_SPRINT = {name:'Запуск летней кампании', start:iso(addDays(-8)), end:iso(addDays(6))};
-
 // Генератор демо-задач
 var _id = 1;
 var S = function(arr,done) {
