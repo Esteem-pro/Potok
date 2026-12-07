@@ -228,7 +228,7 @@ useEffect(function(){
       if(e.altKey) return;
       if(modal) return;
       if(inInput) return;
-      if(e.key==='/'){e.preventDefault();setView('board');setTimeout(function(){searchRef.current&&searchRef.current.focus();},30);}
+      if(e.key==='/'){e.preventDefault();setView(function(v){return (v==='mine'||v==='board'||v==='photo'||v==='video')?v:'mine';});setTimeout(function(){searchRef.current&&searchRef.current.focus();},30);}
       else if(e.key==='n'||e.key==='т') openModal({mode:'new',board:'main'});
       else if(e.key==='t'||e.key==='е') setTheme(function(t){return t==='dark'?'light':'dark';});
       else{
@@ -880,8 +880,8 @@ view==='files'&&el(FilesView,{tasks:tasks,
         onClose:function(){setShowCardSettings(false);}}),
       cmdOpen&&el(CommandPalette,{tasks:tasks,channels:channels,projects:projects,
         onSelect:handleCmdSelect,onClose:function(){setCmdOpen(false);}}),
-      quickDD&&el(QuickDropdown,{target:quickDD.target,options:quickOptions,
-        currentValue:(tasks.find(function(t){return t.id===quickDD.taskId;})||{})[quickDD.field],
+    quickDD&&el(QuickDropdown,{target:quickDD.target,options:quickOptions,
+        currentValue:(tasks.find(function(t){return t.id===quickDD.taskId;})||{})[{channel:'ch',assignee:'who',priority:'pr',project:'project'}[quickDD.field]||quickDD.field],
         onSelect:applyQuick,onClose:function(){setQuickDD(null);}}),
       el('div',{className:'toasts'},
         toasts.map(function(t){
