@@ -9,7 +9,11 @@ var cmix = function(c,p) { return 'color-mix(in srgb, ' + c + ' ' + p + '%, tran
 var DAY = 864e5;
 var today = function() { var d=new Date(); d.setHours(0,0,0,0); return d; };
 var addDays = function(n) { var d=today(); d.setDate(d.getDate()+n); return d; };
-var pdate = function(s) { var parts=s.split('-').map(Number); return new Date(parts[0],parts[1]-1,parts[2]); };
+var pdate = function(s) {
+  if(!s || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return today();
+  var parts=s.split('-').map(Number);
+  return new Date(parts[0],parts[1]-1,parts[2]);
+};
 var iso = function(d) { return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); };
 var fmt = function(d) { return new Intl.DateTimeFormat('ru-RU',{day:'numeric',month:'short'}).format(d).replace('.',''); };
 var fmtL = function(d) { return new Intl.DateTimeFormat('ru-RU',{day:'numeric',month:'long'}).format(d); };
@@ -22,6 +26,7 @@ var fmtDur = function(s) {
 };
 var elapsed = function(t,now) { return t.time ? t.time.s + (t.time.run ? Math.floor((now-t.time.run)/1000) : 0) : 0; };
 var generateId = function() { return Date.now().toString(36) + Math.random().toString(36).substr(2,9); };
+var nextTaskId = function() { return Date.now()*1000 + Math.floor(Math.random()*1000); };
 var formatDate = function(ts) { return new Intl.DateTimeFormat('ru-RU', {day:'numeric', month:'long', year:'numeric', hour:'2-digit', minute:'2-digit'}).format(new Date(ts)); };
 
 // Доски и статусы
@@ -107,7 +112,7 @@ var DUE_OPTS = [['all','Все даты'],['today','Сегодня'],['soon','Б
 // Настройки видимости карточки
 var DEFAULT_CARD_FIELDS = {
   channel:true, assignee:true, priority:true, due:true, subtasks:true,
-  comments:true, timer:true, types:true, project:true, desc:true
+  comments:true, timer:true, types:true, project:true, desc:true, photos:true
 };
 
 // Persistence
@@ -121,16 +126,29 @@ var loadState = function(){
     return p;
   }catch(e){ return null; }
 };
-var normTask = function(t){
+var normTask = function(t, keepRunning){
   var b=BOARDS[t.board]?t.board:'main';
   var col=t.col;
   if(!colsOf(b).some(function(c){return c.id===col;})) col=colsOf(b)[0].id;
   var time=t.time||null;
-  if(time&&time.run){
-    time={s:time.s+Math.min(Math.round((Date.now()-time.run)/1000),7200),run:null};
+  if(keepRunning!==true && time && time.run){
+    time={s:(time.s||0)+Math.min(Math.max(0,Math.round((Date.now()-time.run)/1000)),7200),run:null};
   }
-  return Object.assign({},t,{board:b,col:col,types:t.types||[],repeat:t.repeat||'none',time:time,
-    project:t.project||null,pinned:!!t.pinned,fav:!!t.fav});
+  return Object.assign({},t,{
+    board:b,
+    col:col,
+    pr:PR[t.pr]?t.pr:'mid',
+    due:(t.due&&/^\d{4}-\d{2}-\d{2}$/.test(t.due))?t.due:iso(today()),
+    sub:Array.isArray(t.sub)?t.sub:[],
+    coms:Array.isArray(t.coms)?t.coms:[],
+    types:Array.isArray(t.types)?t.types:[],
+    attachments:Array.isArray(t.attachments)?t.attachments:[],
+    repeat:REPEAT[t.repeat]?t.repeat:'none',
+    time:time,
+    project:t.project||null,
+    pinned:!!t.pinned,
+    fav:!!t.fav
+  });
 };
 
 // Информация о дедлайне
