@@ -563,8 +563,8 @@ var doExport=function(){
         ),
         swatches(ttColor,setTtColor)
       ),
-            // Аккаунт
-      el('div',{className:'panel apanel',style:{animationDelay:'300ms'}},
+      // Аккаунт
+      el('div',{className:'panel apanel',style:{gridColumn:'1/-1',animationDelay:'240ms'}},
         el('h4',null,el(Icon,{d:IC.shield,size:14}),'Аккаунт и доступ'),
         el('p',{className:'asub',style:{marginBottom:12}},'Вход — через Google-аккаунт. Роли меняются в списке «Команда и роли» выше.'),
         authUser&&el('div',{className:'arow2'},
