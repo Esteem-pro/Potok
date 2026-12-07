@@ -61,67 +61,6 @@ function Kanban(props){
     })
   );
 }
-
-// Мои задачи
-function MineView(props){
-  var ctx=useCtx();
-  var members=ctx.members, me=ctx.me;
-  var tasks=props.tasks, onEdit=props.onEdit, onMove=props.onMove;
-  var m = members[me] || {name:'—'};
-  var my = tasks.filter(function(t){return t.who===me;});
-  var byDue = function(a,b){return a.due.localeCompare(b.due);};
-  var active = my.filter(function(t){return !isDone(t);});
-  var overdue = active.filter(function(t){return daysLeft(t.due)<0;}).length;
-  var hot = active.filter(function(t){var dl=daysLeft(t.due);return dl>=0&&dl<=2;}).length;
-  var done = my.filter(function(t){return isDone(t);}).length;
-
-  return React.createElement(React.Fragment,null,
-    React.createElement('div',{className:'mhead'},
-      React.createElement(Avatar,{id:me,size:48}),
-      React.createElement('div',null,
-        React.createElement('h3',null,'Задачи — '+m.name),
-        React.createElement('small',null,'Все доски: основная, фото и видео. Сменить пользователя можно в админ-панели.')
-      ),
-      React.createElement('div',{className:'mstats'},
-        React.createElement('div',{className:'mstat'},
-          React.createElement('b',{style:{color:'var(--blue)'}},active.length),
-          React.createElement('span',null,'активных')
-        ),
-        React.createElement('div',{className:'mstat'},
-          React.createElement('b',{style:{color:'var(--amber)'}},hot),
-          React.createElement('span',null,'горят')
-        ),
-        React.createElement('div',{className:'mstat'},
-          React.createElement('b',{style:{color:'var(--red)'}},overdue),
-          React.createElement('span',null,'просрочено')
-        ),
-        React.createElement('div',{className:'mstat'},
-          React.createElement('b',{style:{color:'var(--green)'}},done),
-          React.createElement('span',null,'готово')
-        )
-      )
-    ),
-    my.length===0&&React.createElement('div',{className:'nothing'},
-      React.createElement('b',null,'Пока нет задач'),
-      'Создайте новую и назначьте её себе'
-    ),
-    DAY_BUCKETS.map(function(b,gi){
-      var list=my.filter(function(t){return bucketOf(t)===b.id;}).sort(byDue);
-      if(!list.length) return null;
-      return React.createElement('div',{key:b.id,className:'mgroup',style:{animationDelay:(gi*60)+'ms'}},
-        React.createElement('div',{className:'mgt'},
-          React.createElement('span',{className:'col-dot',style:{background:b.c}}),
-          React.createElement('h4',null,b.t),
-          React.createElement('span',{className:'n'},list.length)
-        ),
-        React.createElement('div',{className:'ltab'},
-          list.map(function(t){return React.createElement(TaskRow,{key:t.id,t:t,onEdit:onEdit,onMove:onMove});})
-        )
-      );
-    })
-  );
-}
-
 // Избранное
 function FavoritesView(props){
   var tasks=props.tasks, onEdit=props.onEdit, onMove=props.onMove;
