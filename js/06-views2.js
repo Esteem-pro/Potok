@@ -273,49 +273,11 @@ function FilesView(props){
   );
 }
 
-/* ================= ШАБЛОНЫ ================= */
-function TemplatesView(props){
-  var templates=props.templates, onUse=props.onUse, onDelete=props.onDelete, onCreate=props.onCreate;
-  var ctx=useCtx(), taskTypes=ctx.taskTypes;
-  return el(React.Fragment,null,
-    el('div',{className:'vtool'},
-      el('span',null,'Сохранённые шаблоны задач — кликните, чтобы создать задачу на основе шаблона'),
-      el('button',{className:'btn pri',onClick:onCreate},el(Icon,{d:IC.plus,size:15,sw:2.2}),'Новый шаблон')
-    ),
-    templates.length===0
-      ? el('div',{className:'nothing'},
-          el('b',null,'Нет шаблонов'),
-          'Сохраните любую задачу как шаблон через модалку редактирования')
-      : el('div',{className:'tplgrid'},
-          templates.map(function(tpl){
-            return el('div',{key:tpl.id,className:'tplcard'},
-              el('h5',null,tpl.name),
-              el('p',null,tpl.desc||'Без описания'),
-              el('div',{className:'tplmeta'},
-                (tpl.data.types||[]).slice(0,3).map(function(tid){
-                  var tp=taskTypes[tid]; if(!tp) return null;
-                  return el('span',{key:tid,className:'ftag',style:{background:cmix(tp.c,18),color:tp.c}},tp.label);
-                }),
-                (tpl.data.sub||[]).length>0&&el('span',{className:'ftag'},'Чек-лист: '+tpl.data.sub.length),
-                tpl.data.repeat&&tpl.data.repeat!=='none'&&el('span',{className:'ftag'},'Повтор: '+REPEAT[tpl.data.repeat].short)
-              ),
-              el('div',{className:'tplactions'},
-                el('button',{className:'btn pri sm',onClick:function(){onUse(tpl);}},
-                  el(Icon,{d:IC.plus,size:12}),'Использовать'),
-                el('button',{className:'btn danger',onClick:function(){onDelete(tpl.id);}},
-                  el(Icon,{d:IC.trash,size:12}),'Удалить')
-              )
-            );
-          })
-        )
-  );
-}
-
 /* ================= АДМИН-ПАНЕЛЬ ================= */
 function AdminView(props){
   var tasks=props.tasks,setTasks=props.setTasks,channels=props.channels,setChannels=props.setChannels,
       members=props.members,setMembers=props.setMembers,me=props.me,setMe=props.setMe,
-      sprint=props.sprint,setSprint=props.setSprint,projects=props.projects,setProjects=props.setProjects,
+      projects=props.projects,setProjects=props.setProjects,
       taskTypes=props.taskTypes,setTaskTypes=props.setTaskTypes,
       setChF=props.setChF,setWhoF=props.setWhoF,logEv=props.logEv,toast=props.toast,resetDemo=props.resetDemo;
 
@@ -326,8 +288,6 @@ function AdminView(props){
   var sCC=useState('#2E6BFF'),chColor=sCC[0],setChColor=sCC[1];
   var sPC=useState('#FF5A2D'),prColor=sPC[0],setPrColor=sPC[1];
   var sTC=useState('#2E6BFF'),ttColor=sTC[0],setTtColor=sTC[1];
-  var sS=useState(Object.assign({},sprint)),sp=sS[0],setSp=sS[1];   
-  useEffect(function(){ setSp(Object.assign({},sprint)); },[sprint]);
   var sCf=useState(null),confirm=sCf[0],setConfirm=sCf[1];
   var fileRef=useRef(null);
   var authUser=props.authUser, onSignOut=props.onSignOut;
@@ -434,15 +394,8 @@ var askDelMember=function(k){
     setTaskTypes(function(tt){var o=Object.assign({},tt);delete o[k];return o;});
     logEv('admin','Админ: удалён тип задачи «'+label+'»'); toast('Тип «'+label+'» удалён');
   };
-var saveSprint=function(){
-    if(!sp.name.trim()){toast('Введите название');return;}
-    if(!sp.start||!sp.end){toast('Укажите даты начала и конца');return;}
-    if(pdate(sp.start)>pdate(sp.end)){toast('Начало позже конца');return;}
-    setSprint(Object.assign({},sp,{name:sp.name.trim()}));
-    logEv('admin','Админ: обновлена кампания'); toast('Настройки сохранены');
-  };
-  var doExport=function(){
-    var data=JSON.stringify({v:3,tasks:tasks,channels:channels,members:members,me:me,sprint:sprint,
+var doExport=function(){
+    var data=JSON.stringify({v:3,tasks:tasks,channels:channels,members:members,me:me,
       projects:projects,taskTypes:taskTypes},null,2);
     var blob=new Blob([data],{type:'application/json'});
     var a=document.createElement('a');
@@ -465,8 +418,7 @@ var saveSprint=function(){
         if(p.channels&&Object.keys(p.channels).length) setChannels(p.channels);
         if(p.members&&Object.keys(p.members).length) setMembers(p.members);
         if(p.projects) setProjects(p.projects);
-        if(p.taskTypes) setTaskTypes(p.taskTypes);
-        if(p.sprint) setSprint(p.sprint);
+       if(p.taskTypes) setTaskTypes(p.taskTypes);
         toast('Данные импортированы');
       }catch(err){toast('Не удалось импортировать файл');}
     };
@@ -610,27 +562,6 @@ var saveSprint=function(){
             el(Icon,{d:IC.plus,size:14,sw:2.4}),'Создать тип')
         ),
         swatches(ttColor,setTtColor)
-      ),
-      // Кампания
-      el('div',{className:'panel apanel',style:{animationDelay:'240ms'}},
-        el('h4',null,el(Icon,{d:IC.cal,size:14}),'Кампания / период'),
-        el('div',{className:'f',style:{marginTop:0}},
-          el('label',null,'Название'),
-          el('input',{type:'text',value:sp.name,onChange:function(e){setSp(function(s){return Object.assign({},s,{name:e.target.value});});}}),
-          el('label',null,'Цель кампании'),
-          el('input',{type:'text',placeholder:'Например: +30% регистраций',value:sp.goal||'',
-            onChange:function(e){setSp(function(s){return Object.assign({},s,{goal:e.target.value});});}}),
-          el('div',{className:'frow'},
-            el('div',null,el('label',null,'Начало'),
-              el('input',{type:'date',value:sp.start,onChange:function(e){setSp(function(s){return Object.assign({},s,{start:e.target.value});});}})),
-            el('div',null,el('label',null,'Конец'),
-              el('input',{type:'date',value:sp.end,onChange:function(e){setSp(function(s){return Object.assign({},s,{end:e.target.value});});}}))
-          )
-        ),
-        el('div',{style:{marginTop:14,display:'flex',alignItems:'center',gap:12}},
-          el('button',{className:'btn pri',style:{height:40},onClick:saveSprint},'Сохранить'),
-          el('span',{className:'asub'},'До конца: '+Math.max(0,Math.round((pdate(sp.end)-today())/DAY))+' дн.')
-        )
       ),
             // Аккаунт
       el('div',{className:'panel apanel',style:{animationDelay:'300ms'}},
