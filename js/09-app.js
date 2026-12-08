@@ -218,7 +218,7 @@ useEffect(function(){
   /* горячие клавиши */
   useEffect(function(){
     var h=function(e){
-      if(e.key==='Escape'){setNotifOpen(false);setCmdOpen(false);setQuickDD(null);if(window.innerWidth<=1040)setSideOpen(false);return;}
+      if(e.key==='Escape'){if(window.__potokLightboxOpen)return;setNotifOpen(false);setCmdOpen(false);setQuickDD(null);if(window.innerWidth<=1040)setSideOpen(false);return;}
       var tag=(e.target.tagName||'').toLowerCase();
       var inInput=tag==='input'||tag==='textarea'||tag==='select';
       if(e.metaKey||e.ctrlKey){
@@ -465,9 +465,12 @@ var resetDemo=function(){
     } else if(field==='priority'){
       setTasks(function(ts){return ts.map(function(x){return x.id===taskId?Object.assign({},x,{pr:value}):x;});});
       toast('Приоритет: '+PR[value].label);
-    } else if(field==='project'){
+} else if(field==='project'){
       setTasks(function(ts){return ts.map(function(x){return x.id===taskId?Object.assign({},x,{project:value||null}):x;});});
       toast(value?'Проект: '+projects[value].name:'Проект снят');
+    } else if(field==='repeat'){
+      setTasks(function(ts){return ts.map(function(x){return x.id===taskId?Object.assign({},x,{repeat:value}):x;});});
+      toast('Повтор: '+REPEAT[value].l.toLowerCase());
     }
   };
   var quickOptions=useMemo(function(){
@@ -482,6 +485,7 @@ var resetDemo=function(){
       });
       return opts;
     }
+    if(quickDD.field==='repeat') return Object.entries(REPEAT).map(function(e){return {value:e[0],label:e[1].l,color:e[0]==='none'?'#98A29B':'#0EA5C6'};});
     return [];
   },[quickDD,channels,members,projects]);
 
@@ -880,8 +884,8 @@ view==='files'&&el(FilesView,{tasks:tasks,
         onClose:function(){setShowCardSettings(false);}}),
       cmdOpen&&el(CommandPalette,{tasks:tasks,channels:channels,projects:projects,
         onSelect:handleCmdSelect,onClose:function(){setCmdOpen(false);}}),
-    quickDD&&el(QuickDropdown,{target:quickDD.target,options:quickOptions,
-        currentValue:(tasks.find(function(t){return t.id===quickDD.taskId;})||{})[{channel:'ch',assignee:'who',priority:'pr',project:'project'}[quickDD.field]||quickDD.field],
+   quickDD&&el(QuickDropdown,{target:quickDD.target,options:quickOptions,
+        currentValue:(tasks.find(function(t){return t.id===quickDD.taskId;})||{})[{channel:'ch',assignee:'who',priority:'pr',project:'project',repeat:'repeat'}[quickDD.field]||quickDD.field],
         onSelect:applyQuick,onClose:function(){setQuickDD(null);}}),
       el('div',{className:'toasts'},
         toasts.map(function(t){
