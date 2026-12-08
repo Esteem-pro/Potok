@@ -127,7 +127,7 @@ function addPhotos(fileList, existing, onProgress){
     return p.then(function(acc){
       onProgress&&onProgress(file.name);
       return compressImage(file,1280,0.82).then(function(fullData){
-        return compressImage(file,320,0.7).then(function(thumbData){
+        return compressImage(file,640,0.78).then(function(thumbData){
           var prov=window.PHOTO_PROVIDER||'base64';
           var chain=Promise.resolve({provider:'base64',full:fullData,link:null});
           if(prov==='google'&&window.CLOUD_CONFIG&&window.CLOUD_CONFIG.googleClientId){
@@ -146,15 +146,75 @@ function addPhotos(fileList, existing, onProgress){
   },Promise.resolve((existing||[]).slice()));
 }
 
-/* ---------- миниатюры на карточке ---------- */
+/* ---------- полноэкранный просмотр фото ---------- */
+function PhotoLightbox(props){
+  var items=props.items||[], onClose=props.onClose;
+  var st=useState(props.index||0), idx=st[0], setIdx=st[1];
+  var cur=items[idx]||items[0];
+
+  useEffect(function(){
+    window.__potokLightboxOpen=true;
+    var h=function(e){
+      if(e.key==='Escape'){e.stopPropagation();onClose();}
+      else if(e.key==='ArrowLeft'&&items.length>1) setIdx(function(i){return (i-1+items.length)%items.length;});
+      else if(e.key==='ArrowRight'&&items.length>1) setIdx(function(i){return (i+1)%items.length;});
+    };
+    window.addEventListener('keydown',h,true);
+    return function(){
+      window.__potokLightboxOpen=false;
+      window.removeEventListener('keydown',h,true);
+    };
+  },[items.length,onClose]);
+
+  if(!cur) return null;
+  var src=cur.full||cur.thumb;
+
+  return ReactDOM.createPortal(
+    el('div',{className:'lb-ov',
+      onClick:function(e){e.stopPropagation();if(e.target===e.currentTarget)onClose();},
+      onMouseDown:function(e){e.stopPropagation();}},
+      el('div',{className:'lb-top'},
+        el('span',{className:'lb-cnt'},(idx+1)+' / '+items.length),
+        el('span',{className:'lb-name'},cur.name||'Фото'),
+        cur.link&&el('a',{className:'lb-btn',href:cur.link,target:'_blank',rel:'noopener'},'В облаке'),
+        el('a',{className:'lb-btn',href:src,download:cur.name||'photo.jpg'},'Скачать'),
+        el('button',{type:'button',className:'lb-btn',title:'Закрыть (Esc)',onClick:onClose},el(Icon,{d:IC.x,size:16}))
+      ),
+      el('div',{className:'lb-stage',onClick:function(e){if(e.target===e.currentTarget)onClose();}},
+        items.length>1&&el('button',{type:'button',className:'lb-nav prev',title:'Назад',
+          onClick:function(){setIdx(function(i){return (i-1+items.length)%items.length;});}},
+          el(Icon,{d:IC.left,size:20})),
+        el('img',{className:'lb-img',src:src,alt:cur.name||''}),
+        items.length>1&&el('button',{type:'button',className:'lb-nav next',title:'Вперёд',
+          onClick:function(){setIdx(function(i){return (i+1)%items.length;});}},
+          el(Icon,{d:IC.right,size:20}))
+      ),
+      items.length>1&&el('div',{className:'lb-strip'},
+        items.map(function(a,i){
+          return el('button',{key:a.id||i,type:'button',className:'lb-th'+(i===idx?' on':''),
+            onClick:function(){setIdx(i);}},
+            el('img',{src:a.thumb,alt:a.name||''}));
+        })
+      )
+    ),
+    document.body
+  );
+}
+
+/* ---------- крупная обложка фото на карточке (как в Asana) ---------- */
 function PhotoStrip(props){
   var att=(props.t&&props.t.attachments)||[];
+  var st=useState(false), open=st[0], setOpen=st[1];
   if(!att.length) return null;
-  return el('div',{className:'pstrip'},
-    att.slice(0,3).map(function(a){
-      return el('img',{key:a.id,src:a.thumb,alt:a.name,className:'pthumb',title:a.name});
-    }),
-    att.length>3&&el('span',{className:'pmore'},'+'+(att.length-3))
+  var first=att[0];
+  return el(React.Fragment,null,
+    el('div',{className:'pcover-wrap',title:'Клик — открыть фото ('+att.length+')',
+      onClick:function(e){e.stopPropagation();setOpen(true);}},
+      el('img',{src:first.thumb||first.full,alt:first.name||'',className:'pcover'}),
+      att.length>1&&el('span',{className:'pcover-cnt'},
+        el(Icon,{d:IC.camera,size:11}),att.length)
+    ),
+    open&&el(PhotoLightbox,{items:att,index:0,onClose:function(){setOpen(false);}})
   );
 }
 
@@ -162,6 +222,7 @@ function PhotoStrip(props){
 function PhotoBlock(props){
   var attachments=props.attachments||[], onChange=props.onChange;
   var st=useState(''), busy=st[0], setBusy=st[1];
+  var lb=useState(null), lbIdx=lb[0], setLbIdx=lb[1];
   var inputRef=useRef(null);
   var pick=function(e){
     var files=e.target.files;
@@ -176,9 +237,9 @@ function PhotoBlock(props){
   return el('div',null,
     el('label',null,'Фото ('+attachments.length+')'),
     el('div',{className:'pgrid'},
-      attachments.map(function(a){
+      attachments.map(function(a,i){
         return el('div',{key:a.id,className:'pitem'},
-          el('img',{src:a.thumb,alt:a.name}),
+          el('img',{src:a.thumb,alt:a.name,title:'Клик — открыть крупно',onClick:function(){setLbIdx(i);}}),
           el('button',{type:'button',className:'prm',title:'Удалить',
             onClick:function(){onChange(attachments.filter(function(x){return x.id!==a.id;}));}},
             el(Icon,{d:IC.x,size:10})),
@@ -190,7 +251,8 @@ function PhotoBlock(props){
         el(Icon,{d:IC.plus,size:16}), busy||'Добавить')
     ),
     el('input',{ref:inputRef,type:'file',accept:'image/*',multiple:true,style:{display:'none'},onChange:pick}),
-    el('div',{className:'asub',style:{marginTop:6}},'Хранилище: '+provName)
+    el('div',{className:'asub',style:{marginTop:6}},'Хранилище: '+provName),
+    lbIdx!==null&&el(PhotoLightbox,{items:attachments,index:lbIdx,onClose:function(){setLbIdx(null);}})
   );
 }
 
