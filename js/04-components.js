@@ -411,9 +411,11 @@ var popSt=useState(null), pop=popSt[0], setPop=popSt[1];
       if(e.shiftKey){e.preventDefault();onShiftClick&&onShiftClick(t.id);return;}
       onEdit(t);
     },
-    onDragStart:function(e){
-      var act=document.activeElement&&document.activeElement.tagName;
-      if(act==='INPUT'||act==='TEXTAREA'){e.preventDefault();return;}
+onDragStart:function(e){
+      var act=document.activeElement;
+      if(act&&e.currentTarget.contains(act)&&(act.tagName==='INPUT'||act.tagName==='TEXTAREA')){
+        e.preventDefault();return;
+      }
       e.dataTransfer.setData('text/plain',String(t.id));
       e.dataTransfer.effectAllowed='move';
     }
