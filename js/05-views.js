@@ -22,8 +22,8 @@ function Kanban(props){
         key:c.id,
         className:'col'+(overCol===c.id?' over':''),
         style:{animationDelay:(ci*70)+'ms',borderTopColor:c.c},
-        onDragOver:function(e){e.preventDefault();e.dataTransfer.dropEffect='move';setOverCol(c.id);},
-        onDragLeave:function(){setOverCol(null);},
+        onDragOver:function(e){e.preventDefault();e.dataTransfer.dropEffect='move';if(overCol!==c.id)setOverCol(c.id);},
+        onDragLeave:function(e){if(!e.currentTarget.contains(e.relatedTarget))setOverCol(null);},
         onDrop:function(e){
           e.preventDefault();
           var id=Number(e.dataTransfer.getData('text/plain'));
