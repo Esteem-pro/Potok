@@ -151,8 +151,8 @@ function TaskModal(props){
 
   var set=function(k,v){setF(function(s){var o=Object.assign({},s);o[k]=v;return o;});};
 
-  useEffect(function(){
-    var h=function(e){if(e.key==='Escape')onClose();};
+useEffect(function(){
+    var h=function(e){if(e.key==='Escape'&&!window.__potokLightboxOpen)onClose();};
     window.addEventListener('keydown',h);
     return function(){window.removeEventListener('keydown',h);};
   },[onClose]);
@@ -216,10 +216,14 @@ if(match) toggleType(match[0]);
     else if(createType) toggleType(createType(label, ttColor));
     setTtInput('');
   };
+var isAdmin=(members[me]||{}).role==='admin';
   var addCom=function(){
     if(!comText.trim())return;
     setF(function(s){return Object.assign({},s,{coms:s.coms.concat([{who:me,ts:Date.now(),text:comText.trim()}])});});
     setComText('');
+  };
+  var delCom=function(idx){
+    setF(function(s){return Object.assign({},s,{coms:s.coms.filter(function(_,j){return j!==idx;})});});
   };
   var ok=f.title.trim().length>0;
   var liveRunning=live&&live.time&&live.time.run;
@@ -395,11 +399,17 @@ if(match) toggleType(match[0]);
           el('label',null,'Комментарии'+(f.coms.length>0?' · '+f.coms.length:'')),
           el('div',{className:'cmts'},
             f.coms.length===0&&el('div',{className:'cempty'},'Пока тихо — напишите первым.'),
-            f.coms.map(function(c,i){
+f.coms.map(function(c,i){
+              var canDel=isAdmin||c.who===me;
               return el('div',{key:i,className:'cmt'},
                 el(Avatar,{id:c.who,size:24}),
                 el('div',{className:'b'},
-                  el('small',null,(members[c.who]||{short:'—'}).short+(c.who===me?' · вы':'')+' · '+fmtT(c.ts)),
+                  el('div',{className:'cmt-h'},
+                    el('small',null,(members[c.who]||{short:'—'}).short+(c.who===me?' · вы':'')+' · '+fmtT(c.ts)),
+                    canDel&&el('button',{type:'button',className:'cmt-del',title:'Удалить комментарий',
+                      onClick:function(){delCom(i);}},
+                      el(Icon,{d:IC.trash,size:11}))
+                  ),
                   el('p',null,c.text)
                 )
               );
