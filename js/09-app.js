@@ -53,15 +53,17 @@ var r12=useState(saved.projects&&Object.keys(saved.projects).length?saved.projec
   },[theme]);
 
 useEffect(function(){
-    try{
-      localStorage.setItem(LS_KEY,JSON.stringify({
-        tasks:tasks,log:log,channels:channels,members:members,me:me,
-        projects:projects,taskTypes:taskTypes,cardFields:cardFields,
-        scratch:scratch,theme:theme,ui:{mode:mode,group:group,sort:sort}
-      }));
-    }catch(e){}
+    var tid=setTimeout(function(){
+      try{
+        localStorage.setItem(LS_KEY,JSON.stringify({
+          tasks:tasks,log:log,channels:channels,members:members,me:me,
+          projects:projects,taskTypes:taskTypes,cardFields:cardFields,
+          scratch:scratch,theme:theme,ui:{mode:mode,group:group,sort:sort}
+        }));
+      }catch(e){}
+    },400);
+    return function(){clearTimeout(tid);};
   },[tasks,log,channels,members,me,projects,taskTypes,cardFields,scratch,theme,mode,group,sort]);
-
   /* ===== FIREBASE RTDB ===== */
   var fbEnabled=!!(window.firebase&&window.FIREBASE_CONFIG&&window.FIREBASE_CONFIG.databaseURL);
   var fbRef=useRef(null);
