@@ -260,10 +260,21 @@ div.pinned h3{font:600 11px 'Unbounded';letter-spacing:.08em;text-transform:uppe
   flex:0 0 auto;border:2px solid rgba(255,255,255,.25);box-shadow:var(--sh-sm);
   cursor:pointer;transition:.15s}
 .ava:hover{transform:scale(1.1)}
-.who{font-size:11.5px;color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:80px}
+.who-btn{display:inline-flex;align-items:center;gap:6px;border:0;background:transparent;padding:2px 6px 2px 2px;
+  border-radius:99px;cursor:pointer;transition:.15s;font-family:inherit;min-width:0;max-width:120px}
+.who-btn:hover{background:var(--soft)}
+.who-btn:hover .who{color:var(--ink)}
+.who{font-size:11.5px;color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:82px;transition:.15s}
 .com{display:inline-flex;gap:4px;align-items:center;font:600 11px 'Golos Text';color:var(--mut);
   border:0;background:transparent;cursor:pointer;padding:3px 7px;border-radius:99px;transition:.15s;font-family:inherit}
 .com:hover{background:var(--soft);color:var(--ink)}
+.com.empty{opacity:.42;padding:3px 5px}
+.card:hover .com.empty{opacity:.8}
+.foot-ic{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border:0;
+  background:transparent;color:var(--mut);border-radius:99px;cursor:pointer;opacity:.38;transition:.15s;
+  font:700 11px 'Golos Text';flex:0 0 auto}
+.card:hover .foot-ic{opacity:.75}
+.foot-ic:hover{background:var(--soft);color:var(--ink);opacity:1!important}
 .tchip{display:inline-flex;align-items:center;gap:5px;font:600 10.5px 'Golos Text';font-variant-numeric:tabular-nums;
   border:1px solid var(--line);background:var(--soft);color:var(--mut);padding:3px 8px;border-radius:99px;
   cursor:pointer;transition:.15s;white-space:nowrap;flex:0 0 auto;font-family:inherit}
@@ -278,7 +289,9 @@ div.pinned h3{font:600 11px 'Unbounded';letter-spacing:.08em;text-transform:uppe
 .due.bad{background:color-mix(in srgb,#E5484D 15%,transparent);color:var(--red);animation:alarm 1.6s infinite}
 @keyframes alarm{50%{background:color-mix(in srgb,#E5484D 26%,transparent)}}
 .rchip{display:inline-flex;align-items:center;gap:4px;font:600 10px 'Golos Text';color:#0EA5C6;
-  background:color-mix(in srgb,#0EA5C6 12%,transparent);padding:3px 8px;border-radius:99px;white-space:nowrap}
+  background:color-mix(in srgb,#0EA5C6 12%,transparent);padding:3px 8px;border-radius:99px;white-space:nowrap;
+  border:0;cursor:pointer;font-family:inherit;transition:.15s}
+.rchip:hover{background:color-mix(in srgb,#0EA5C6 22%,transparent)}
 .qdd{position:absolute;z-index:30;background:var(--card);border:1px solid var(--line);
   border-radius:10px;box-shadow:var(--sh-md);padding:4px;min-width:180px;max-width:240px;
   animation:mpop .15s}
@@ -503,7 +516,13 @@ div.pinned h3{font:600 11px 'Unbounded';letter-spacing:.08em;text-transform:uppe
 .cmts{max-height:236px;overflow:auto;display:flex;flex-direction:column;gap:10px;padding-right:4px}
 .cmt{display:flex;gap:8px;animation:fade .3s both}
 .cmt .b{background:var(--soft);border-radius:10px;padding:7px 11px;flex:1;min-width:0}
-.cmt .b small{display:block;color:var(--mut);font-size:10.5px;margin-bottom:2px}
+.cmt-h{display:flex;align-items:center;gap:6px;margin-bottom:2px}
+.cmt .b small{display:block;color:var(--mut);font-size:10.5px;flex:1;min-width:0}
+.cmt-del{border:0;background:transparent;color:var(--mut);width:20px;height:20px;border-radius:6px;
+  display:grid;place-items:center;cursor:pointer;opacity:0;transition:.15s;flex:0 0 auto}
+.cmt:hover .cmt-del{opacity:1}
+.cmt-del:hover{background:color-mix(in srgb,#E5484D 16%,transparent);color:var(--red)}
+@media(hover:none){.cmt-del{opacity:.75}}
 .cmt .b p{font-size:12.5px;line-height:1.45;word-break:break-word}
 .cempty{font-size:12px;color:var(--mut);padding:14px 0}
 .cinput{display:flex;gap:8px;margin-top:10px}
@@ -563,12 +582,42 @@ div.pinned h3{font:600 11px 'Unbounded';letter-spacing:.08em;text-transform:uppe
 @media(max-width:980px){.agrid{grid-template-columns:1fr}.legend{display:none}}
 @media(max-width:720px){.stat{flex:1 1 46%;border-bottom:1px solid var(--line)}.frow,.frow3,.mcols{grid-template-columns:1fr}}
 /* photos */
-.pstrip{display:flex;gap:4px;align-items:center;min-width:0}
-.pthumb{width:26px;height:26px;border-radius:6px;object-fit:cover;border:1px solid var(--line);flex:0 0 auto}
-.pmore{font:600 10px 'Golos Text';color:var(--mut)}
+.pcover-wrap{position:relative;margin:-12px -12px 2px -12px;width:calc(100% + 24px);height:148px;
+  overflow:hidden;background:var(--soft);border-bottom:1px solid var(--line);cursor:zoom-in}
+.pcover{width:100%;height:100%;object-fit:cover;display:block;transition:transform .28s ease}
+.pcover-wrap:hover .pcover{transform:scale(1.03)}
+.pcover-cnt{position:absolute;right:8px;bottom:8px;display:inline-flex;align-items:center;gap:4px;
+  padding:3px 8px;border-radius:99px;background:rgba(15,23,19,.72);color:#fff;
+  font:600 10.5px 'Golos Text';backdrop-filter:blur(6px)}
 .pgrid{display:flex;flex-wrap:wrap;gap:8px}
 .pitem{position:relative;width:72px;height:72px;border-radius:10px;overflow:hidden;border:1px solid var(--line)}
-.pitem img{width:100%;height:100%;object-fit:cover;display:block}
+.pitem img{width:100%;height:100%;object-fit:cover;display:block;cursor:zoom-in}
+/* lightbox */
+.lb-ov{position:fixed;inset:0;z-index:90;background:rgba(8,12,10,.88);backdrop-filter:blur(8px);
+  display:flex;flex-direction:column;padding:18px;animation:fade .18s}
+.lb-top{display:flex;align-items:center;gap:10px;color:#fff;margin-bottom:12px}
+.lb-name{font:600 13px 'Golos Text';overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0}
+.lb-cnt{font:600 11px 'Unbounded';color:rgba(255,255,255,.7);background:rgba(255,255,255,.1);
+  padding:4px 10px;border-radius:99px;white-space:nowrap}
+.lb-btn{height:34px;min-width:34px;padding:0 11px;border-radius:9px;border:1px solid rgba(255,255,255,.18);
+  background:rgba(255,255,255,.1);color:#fff;font:600 12px 'Golos Text';text-decoration:none;
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;cursor:pointer;transition:.15s}
+.lb-btn:hover{background:rgba(255,255,255,.22)}
+.lb-stage{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;position:relative}
+.lb-img{max-width:min(92vw,1200px);max-height:76vh;object-fit:contain;border-radius:12px;
+  box-shadow:0 24px 60px rgba(0,0,0,.55)}
+.lb-nav{position:absolute;top:50%;transform:translateY(-50%);width:42px;height:42px;border-radius:50%;
+  border:1px solid rgba(255,255,255,.2);background:rgba(15,23,19,.7);color:#fff;
+  display:grid;place-items:center;cursor:pointer;transition:.15s}
+.lb-nav:hover{background:var(--accent);border-color:var(--accent)}
+.lb-nav.prev{left:8px}
+.lb-nav.next{right:8px}
+.lb-strip{display:flex;gap:8px;justify-content:center;margin-top:14px;overflow-x:auto;padding:2px}
+.lb-th{width:54px;height:40px;border-radius:7px;overflow:hidden;border:2px solid transparent;
+  padding:0;background:none;cursor:pointer;opacity:.55;transition:.15s;flex:0 0 auto}
+.lb-th img{width:100%;height:100%;object-fit:cover;display:block}
+.lb-th:hover{opacity:.9}
+.lb-th.on{border-color:var(--accent);opacity:1}
 .prm{position:absolute;top:3px;right:3px;width:18px;height:18px;border:0;border-radius:50%;background:rgba(0,0,0,.55);color:#fff;display:grid;place-items:center;cursor:pointer}
 .plink{position:absolute;bottom:3px;right:3px;width:18px;height:18px;border-radius:50%;background:rgba(0,0,0,.55);color:#fff;display:grid;place-items:center}
 .padd{display:flex;align-items:center;justify-content:center;gap:6px;width:72px;height:72px;border-radius:10px;border:1.5px dashed var(--dash);background:var(--field);color:var(--mut);cursor:pointer;font:600 10px 'Golos Text';transition:.15s}
@@ -609,6 +658,10 @@ div.pinned h3{font:600 11px 'Unbounded';letter-spacing:.08em;text-transform:uppe
 textarea.inline-edit{font:500 12px 'Golos Text';resize:vertical;line-height:1.4}
 .qdd input[type=date]{width:100%;border:1px solid var(--line);border-radius:8px;padding:8px 10px;
   font:500 13px 'Golos Text';background:var(--field);color:var(--ink);outline:none}
+.qdates{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-bottom:6px}
+.qdates button{border:1px solid var(--line);background:var(--soft);color:var(--ink);
+  font:600 11px 'Golos Text';padding:6px 8px;border-radius:7px;cursor:pointer;transition:.12s}
+.qdates button:hover{border-color:var(--ink);background:var(--soft2)}
 .qdd .ck{display:flex;align-items:center;gap:8px;border-radius:6px;margin:0}
 .qdd .ck:hover{background:var(--soft2)}
 .qdd .ckadd input{width:100%}
