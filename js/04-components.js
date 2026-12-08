@@ -199,9 +199,15 @@ function InlineText(props){
 
 function InlineDate(props){
   var t=props.t, onPatch=props.onPatch, onClose=props.onClose, target=props.target;
-  return React.createElement(Popover,{target:target,onClose:onClose,width:220},
+  var pick=function(d){ onPatch(t.id,{due:d}); onClose(); };
+  return React.createElement(Popover,{target:target,onClose:onClose,width:228},
+    React.createElement('div',{className:'qdates'},
+      [['Сегодня',0],['Завтра',1],['+3 дня',3],['+1 нед',7]].map(function(e){
+        return React.createElement('button',{key:e[0],type:'button',onClick:function(){pick(iso(addDays(e[1])));}},e[0]);
+      })
+    ),
     React.createElement('input',{type:'date',value:t.due,autoFocus:true,
-      onChange:function(e){ if(e.target.value){onPatch(t.id,{due:e.target.value}); onClose(); } }})
+      onChange:function(e){ if(e.target.value) pick(e.target.value); }})
   );
 }
 
@@ -232,20 +238,25 @@ function InlineSubs(props){
   var toggle=function(i){
     onPatch(t.id,{sub:t.sub.map(function(x,j){return j===i?Object.assign({},x,{done:!x.done}):x;})});
   };
+  var remove=function(i){
+    onPatch(t.id,{sub:t.sub.filter(function(_,j){return j!==i;})});
+  };
   var add=function(){
     if(!val.trim())return;
     onPatch(t.id,{sub:t.sub.concat([{t:val.trim(),done:false}])});
     setVal('');
   };
-  return React.createElement(Popover,{target:target,onClose:onClose,width:260},
+  return React.createElement(Popover,{target:target,onClose:onClose,width:268},
     t.sub.length===0&&React.createElement('div',{style:{padding:'6px 8px',color:'var(--mut)',fontSize:12}},'Пока нет пунктов'),
     t.sub.map(function(s2,i){
-      return React.createElement('label',{key:i,className:'ck',style:{padding:'4px 6px'}},
+      return React.createElement('div',{key:i,className:'ck'+(s2.done?' done':''),style:{padding:'4px 6px'}},
         React.createElement('input',{type:'checkbox',checked:s2.done,onChange:function(){toggle(i);}}),
-        React.createElement('span',null,s2.t));
+        React.createElement('span',{onClick:function(){toggle(i);},style:{cursor:'pointer'}},s2.t),
+        React.createElement('button',{type:'button',className:'rm',title:'Удалить пункт',onClick:function(){remove(i);}},
+          React.createElement(Icon,{d:IC.x,size:11})));
     }),
     React.createElement('div',{className:'ckadd',style:{marginTop:6}},
-      React.createElement('input',{placeholder:'Новый пункт + Enter',value:val,
+      React.createElement('input',{placeholder:'Новый пункт + Enter',value:val,autoFocus:true,
         onChange:function(e){setVal(e.target.value);},
         onKeyDown:function(e){if(e.key==='Enter'){e.preventDefault();add();}}}))
   );
@@ -255,19 +266,29 @@ function InlineComs(props){
   var ctx=useCtx(); var members=ctx.members, me=ctx.me;
   var t=props.t, onPatch=props.onPatch, onClose=props.onClose, target=props.target;
   var s=useState(''), val=s[0], setVal=s[1];
+  var isAdmin=(members[me]||{}).role==='admin';
   var add=function(){
     if(!val.trim())return;
     onPatch(t.id,{coms:t.coms.concat([{who:me,ts:Date.now(),text:val.trim()}])});
     setVal('');
   };
-  return React.createElement(Popover,{target:target,onClose:onClose,width:280},
-    React.createElement('div',{style:{maxHeight:160,overflow:'auto'}},
+  var del=function(idx){
+    onPatch(t.id,{coms:t.coms.filter(function(_,j){return j!==idx;})});
+  };
+  return React.createElement(Popover,{target:target,onClose:onClose,width:296},
+    React.createElement('div',{style:{maxHeight:210,overflow:'auto'}},
       t.coms.length===0&&React.createElement('div',{style:{padding:'6px 8px',color:'var(--mut)',fontSize:12}},'Пока тихо — напишите первым'),
-      t.coms.slice(-5).map(function(c,i){
+      t.coms.map(function(c,i){
+        var canDel=isAdmin||c.who===me;
         return React.createElement('div',{key:i,className:'cmt',style:{marginBottom:6}},
           React.createElement(Avatar,{id:c.who,size:20}),
           React.createElement('div',{className:'b'},
-            React.createElement('small',null,(members[c.who]||{short:'—'}).short+' · '+fmtT(c.ts)),
+            React.createElement('div',{className:'cmt-h'},
+              React.createElement('small',null,(members[c.who]||{short:'—'}).short+(c.who===me?' · вы':'')+' · '+fmtT(c.ts)),
+              canDel&&React.createElement('button',{type:'button',className:'cmt-del',title:'Удалить комментарий',
+                onClick:function(){del(i);}},
+                React.createElement(Icon,{d:IC.trash,size:11}))
+            ),
             React.createElement('p',null,c.text)));
       })
     ),
@@ -275,7 +296,7 @@ function InlineComs(props){
       React.createElement('input',{placeholder:'Комментарий + Enter',value:val,autoFocus:true,
         onChange:function(e){setVal(e.target.value);},
         onKeyDown:function(e){if(e.key==='Enter'){e.preventDefault();add();}}}),
-      React.createElement('button',{className:'csend',onClick:add},React.createElement(Icon,{d:IC.up,size:14,sw:2})))
+      React.createElement('button',{type:'button',className:'csend',onClick:add},React.createElement(Icon,{d:IC.up,size:14,sw:2})))
   );
 }
 // Строка задачи (для списка)
@@ -365,11 +386,20 @@ function TaskCard(props){
   var due = dueInfo(t);
   var sd = t.sub.filter(function(s){return s.done;}).length;
   var project = projects[t.project];
-  var popSt=useState(null), pop=popSt[0], setPop=popSt[1];
-   var openPop=function(kind,e){
+var popSt=useState(null), pop=popSt[0], setPop=popSt[1];
+  var photoInRef=useRef(null);
+  var openPop=function(kind,e){
     e.stopPropagation();
     var trig=e.currentTarget;
     setPop(function(p){ return (p&&p.kind===kind) ? null : {kind:kind,target:trig}; });
+  };
+  var addCardPhotos=function(e){
+    var files=e.target.files;
+    if(!files||!files.length) return;
+    addPhotos(files, t.attachments||[]).then(function(next){
+      onPatch(t.id,{attachments:next});
+    }).catch(function(){});
+    e.target.value='';
   };
 
   var className='card'+(t.pinned?' pinned':'')+(t.fav?' fav':'')+(selected?' selected':'');
@@ -381,13 +411,14 @@ function TaskCard(props){
       if(e.shiftKey){e.preventDefault();onShiftClick&&onShiftClick(t.id);return;}
       onEdit(t);
     },
-   onDragStart:function(e){
+    onDragStart:function(e){
       var act=document.activeElement&&document.activeElement.tagName;
       if(act==='INPUT'||act==='TEXTAREA'){e.preventDefault();return;}
       e.dataTransfer.setData('text/plain',String(t.id));
       e.dataTransfer.effectAllowed='move';
     }
   },
+    cardFields.photos!==false&&React.createElement(PhotoStrip,{t:t}),
     React.createElement('div',{className:'card-top'},
       cardFields.project&&project&&React.createElement('button',{
         className:'chip',
@@ -459,8 +490,7 @@ cardFields.desc&&React.createElement(InlineText,{tag:'p',className:'desc',multil
         onClick:function(e){openPop('types',e);}
       },'+'+(t.types.length-3))
     ),
-    cardFields.photos!==false&&React.createElement(PhotoStrip,{t:t}),
-    cardFields.subtasks&&t.sub.length>0&&React.createElement('div',{className:'subbar',
+cardFields.subtasks&&t.sub.length>0&&React.createElement('div',{className:'subbar',
       style:{cursor:'pointer'},title:'Изменить чек-лист',
       onClick:function(e){openPop('subs',e);}},
       React.createElement('div',{className:'track'},
@@ -469,25 +499,60 @@ cardFields.desc&&React.createElement(InlineText,{tag:'p',className:'desc',multil
       React.createElement('span',{className:'subn'},sd+'/'+t.sub.length)
     ),
     React.createElement('div',{className:'foot'},
-      cardFields.assignee&&React.createElement(React.Fragment,null,
-        React.createElement(Avatar,{id:t.who,onClick:function(id2,e){onFieldClick('assignee',t.id,e);}}),
+      cardFields.assignee&&React.createElement('button',{
+        type:'button',className:'who-btn',title:'Сменить исполнителя',
+        onClick:function(e){e.stopPropagation();onFieldClick('assignee',t.id,e);}
+      },
+        React.createElement(Avatar,{id:t.who}),
         React.createElement('span',{className:'who'},(members[t.who]||{short:'—'}).short)
       ),
-      t.repeat!=='none'&&React.createElement('span',{className:'rchip',title:REPEAT[t.repeat].l},
-        React.createElement(Icon,{d:IC.repeat,size:10,sw:2.2}),
-        REPEAT[t.repeat].short
+      t.repeat!=='none'
+        ? React.createElement('button',{
+            type:'button',className:'rchip',title:'Повтор: '+REPEAT[t.repeat].l+' (клик — изменить)',
+            onClick:function(e){e.stopPropagation();onFieldClick('repeat',t.id,e);}
+          },
+            React.createElement(Icon,{d:IC.repeat,size:10,sw:2.2}),
+            REPEAT[t.repeat].short
+          )
+        : React.createElement('button',{
+            type:'button',className:'foot-ic',title:'Настроить повтор',
+            onClick:function(e){e.stopPropagation();onFieldClick('repeat',t.id,e);}
+          },React.createElement(Icon,{d:IC.repeat,size:11})),
+      cardFields.project&&!project&&React.createElement('button',{
+        type:'button',className:'foot-ic',title:'Указать проект',
+        onClick:function(e){e.stopPropagation();onFieldClick('project',t.id,e);}
+      },React.createElement(Icon,{d:IC.target,size:11})),
+      cardFields.types&&(!t.types||t.types.length===0)&&React.createElement('button',{
+        type:'button',className:'foot-ic',title:'Добавить типы задачи',
+        onClick:function(e){openPop('types',e);}
+      },'#'),
+      cardFields.subtasks&&t.sub.length===0&&React.createElement('button',{
+        type:'button',className:'foot-ic',title:'Добавить чек-лист',
+        onClick:function(e){openPop('subs',e);}
+      },React.createElement(Icon,{d:IC.check,size:11})),
+      cardFields.photos!==false&&React.createElement(React.Fragment,null,
+        React.createElement('button',{
+          type:'button',className:'foot-ic',title:'Прикрепить фото',
+          onClick:function(e){e.stopPropagation();photoInRef.current&&photoInRef.current.click();}
+        },React.createElement(Icon,{d:IC.camera,size:11})),
+        React.createElement('input',{ref:photoInRef,type:'file',accept:'image/*',multiple:true,
+          style:{display:'none'},onClick:function(e){e.stopPropagation();},onChange:addCardPhotos})
       ),
-      cardFields.comments&&t.coms.length>0&&React.createElement('button',{
-        className:'com',
+      cardFields.comments&&React.createElement('button',{
+        type:'button',
+        className:'com'+(t.coms.length===0?' empty':''),
+        title:t.coms.length?'Комментарии':'Добавить комментарий',
         onClick:function(e){openPop('coms',e);}
       },
         React.createElement(Icon,{d:IC.chat,size:12}),
-        t.coms.length
+        t.coms.length>0&&t.coms.length
       ),
       cardFields.timer&&React.createElement(TimerChip,{t:t}),
       cardFields.due&&React.createElement('button',{
+        type:'button',
         className:'due '+due.cls,
         style:{marginLeft:'auto'},
+        title:'Сменить дедлайн',
         onClick:function(e){openPop('due',e);}
       },due.txt)
     ),
