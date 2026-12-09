@@ -1,5 +1,5 @@
 // js/06-views2.js
-// Календарь, Аналитика, Файлы, Админ-панель
+// Календарь, Аналитика, Файлы, Админ-панель (с режимом обслуживания и подтверждённой записью)
 
 var el = React.createElement;
 
@@ -279,9 +279,15 @@ function AdminView(props){
       members=props.members,setMembers=props.setMembers,me=props.me,setMe=props.setMe,
       projects=props.projects,setProjects=props.setProjects,
       taskTypes=props.taskTypes,setTaskTypes=props.setTaskTypes,
-      setChF=props.setChF,setWhoF=props.setWhoF,logEv=props.logEv,toast=props.toast,resetDemo=props.resetDemo,
-      fbUpdate=props.fbUpdate||function(){},fbReplaceAll=props.fbReplaceAll||function(){},
-      fbTaskKey=props.fbTaskKey||function(id){return 't_'+String(id);};
+      setChF=props.setChF,setWhoF=props.setWhoF,toast=props.toast,resetDemo=props.resetDemo,
+      authUser=props.authUser,onSignOut=props.onSignOut,
+      fbEnabled=!!props.fbEnabled,
+      maintenance=props.maintenance||null,
+      toggleMaintenance=props.toggleMaintenance||function(){return Promise.resolve();},
+      fbCommit=props.fbCommit||function(){return Promise.resolve();},
+      fbFetchFreshTasks=props.fbFetchFreshTasks||function(){return Promise.resolve(tasks);},
+      fbImportBackup=props.fbImportBackup||function(){return Promise.resolve();},
+      fbClearAllTasks=props.fbClearAllTasks||function(){return Promise.resolve();};
 
   var sM=useState(''),newM=sM[0],setNewM=sM[1];
   var sC=useState(''),newCh=sC[0],setNewCh=sC[1];
@@ -291,185 +297,350 @@ function AdminView(props){
   var sPC=useState('#FF5A2D'),prColor=sPC[0],setPrColor=sPC[1];
   var sTC=useState('#2E6BFF'),ttColor=sTC[0],setTtColor=sTC[1];
   var sCf=useState(null),confirm=sCf[0],setConfirm=sCf[1];
+  var sBusy=useState(false),busy=sBusy[0],setBusy=sBusy[1];
   var fileRef=useRef(null);
-  var authUser=props.authUser, onSignOut=props.onSignOut;
   var SWATCH=['#E5484D','#FF8A00','#E8930C','#0FA36B','#0EA5C6','#2E6BFF','#8B5CF6','#F0447E','#141B17','#98A29B'];
   var PALETTE=['#FF5A2D','#2E6BFF','#0FA36B','#8B5CF6','#F0447E','#0EA5C6','#E8930C','#5BA26B','#E5484D','#F59E0B'];
+  var maintActive=!!(maintenance&&maintenance.active);
+  var canDestructive=!fbEnabled||maintActive;
+
+  var failToast=function(err, fallback){
+    toast((err&&err.message)||fallback||'Ошибка записи в Firebase',null,'warn');
+  };
 
   var addMember=function(){
+    if(busy) return;
     var name=newM.trim(); if(!name){toast('Введите имя сотрудника');return;}
     var parts=name.split(/\s+/);
-    var id='u'+Date.now().toString(36);
+    var id='u'+Date.now().toString(36)+Math.random().toString(36).slice(2,5);
     var ini=parts.map(function(w){return w[0];}).slice(0,2).join('').toUpperCase();
     var short=parts.length>1?parts[0]+' '+parts[1][0]+'.':name;
     var c=PALETTE[Object.keys(members).length%PALETTE.length];
     var mem={name:name,short:short,ini:ini,c:c,role:'member'};
-    setMembers(function(m){var o=Object.assign({},m);o[id]=mem;return o;});
-    var u={}; u['members/'+id]=mem; fbUpdate(u);
-    setNewM(''); logEv('admin','Админ: добавлен сотрудник '+name); toast('Сотрудник добавлен: '+name);
+    var u={}; u['members/'+id]=mem;
+    setBusy(true);
+    fbCommit(u,{type:'admin',text:'Админ: добавлен сотрудник '+name}).then(function(){
+      setMembers(function(m){var o=Object.assign({},m);o[id]=mem;return o;});
+      setNewM('');
+      toast('Сотрудник добавлен: '+name);
+    }).catch(function(err){ failToast(err,'Не удалось добавить сотрудника'); })
+      .finally(function(){ setBusy(false); });
   };
+
   var setRole=function(k,role){
+    if(busy) return;
     var admins=Object.values(members).filter(function(m){return m.role==='admin';}).length;
     if(members[k].role==='admin'&&role!=='admin'&&admins<=1){
       toast('Должен остаться хотя бы один администратор',null,'warn');
       return;
     }
-    setMembers(function(mm){var o=Object.assign({},mm);o[k]=Object.assign({},mm[k],{role:role});return o;});
-    var u={}; u['members/'+k+'/role']=role; fbUpdate(u);
-    logEv('admin','Админ: '+members[k].name+' теперь '+(role==='admin'?'администратор':'участник'));
-    toast(role==='admin'?'Права администратора выданы':'Права понижены до участника');
+    var u={}; u['members/'+k+'/role']=role;
+    setBusy(true);
+    fbCommit(u,{type:'admin',text:'Админ: '+members[k].name+' теперь '+(role==='admin'?'администратор':'участник')}).then(function(){
+      setMembers(function(mm){var o=Object.assign({},mm);o[k]=Object.assign({},mm[k],{role:role});return o;});
+      toast(role==='admin'?'Права администратора выданы':'Права понижены до участника');
+    }).catch(function(err){ failToast(err,'Не удалось изменить роль'); })
+      .finally(function(){ setBusy(false); });
   };
+
   var doDelMember=function(k,target){
+    if(busy) return;
     var nm=members[k].name;
-    var u={}; u['members/'+k]=null;
-    tasks.forEach(function(t){
-      if(t.who===k) u['tasks/'+fbTaskKey(t.id)+(target?'/who':'')]=target||null;
-    });
-    setTasks(function(ts){
-      return target?ts.map(function(t){return t.who===k?Object.assign({},t,{who:target}):t;})
-                   :ts.filter(function(t){return t.who!==k;});
-    });
-    setMembers(function(mm){var o=Object.assign({},mm);delete o[k];return o;});
-    fbUpdate(u);
-    setWhoF(function(a){return a.filter(function(x){return x!==k;});});
-    if(me===k){setMe(target||Object.keys(members).find(function(x){return x!==k;}));}
-    logEv('admin','Админ: удалён сотрудник '+nm+(target?' — задачи переданы':''));
-    toast('Сотрудник удалён');
+    setBusy(true);
+    fbFetchFreshTasks().then(function(freshTasks){
+      var nowTs=Date.now();
+      var u={}; u['members/'+k]=null;
+      freshTasks.forEach(function(t){
+        if(t.who===k){
+          if(target){
+            u['tasks/'+fbTaskKey(t.id)+'/who']=target;
+            u['tasks/'+fbTaskKey(t.id)+'/updatedAt']=nowTs;
+          } else {
+            u['tasks/'+fbTaskKey(t.id)]=null;
+          }
+        }
+      });
+      return fbCommit(u,{type:'admin',text:'Админ: удалён сотрудник '+nm+(target?' — задачи переданы':'')}).then(function(){
+        setTasks(function(ts){
+          return target?ts.map(function(t){return t.who===k?Object.assign({},t,{who:target}):t;})
+                       :ts.filter(function(t){return t.who!==k;});
+        });
+        setMembers(function(mm){var o=Object.assign({},mm);delete o[k];return o;});
+        setWhoF(function(a){return a.filter(function(x){return x!==k;});});
+        if(me===k){setMe(target||Object.keys(members).find(function(x){return x!==k;}));}
+        toast('Сотрудник удалён');
+      });
+    }).catch(function(err){ failToast(err,'Не удалось удалить сотрудника'); })
+      .finally(function(){ setBusy(false); });
   };
+
   var askDelMember=function(k){
+    if(busy) return;
     if(Object.keys(members).length<=1){toast('Нельзя удалить последнего сотрудника');return;}
     var admins=Object.values(members).filter(function(m){return m.role==='admin';}).length;
     if(members[k].role==='admin'&&admins<=1){
       toast('Нельзя удалить последнего администратора',null,'warn');return;
     }
-    var n=tasks.filter(function(t){return t.who===k;}).length;
     var others=Object.entries(members).filter(function(e){return e[0]!==k;});
-    if(n===0){doDelMember(k,null);return;}
-    setConfirm({kind:'member',id:k,title:'Удалить сотрудника?',
-      text:'У '+members[k].name+' осталось задач: '+n+'. Выберите, кому их передать.',
-      candidates:others,target:others[0][0]});
+    setBusy(true);
+    fbFetchFreshTasks().then(function(freshTasks){
+      var n=freshTasks.filter(function(t){return t.who===k;}).length;
+      setBusy(false);
+      if(n===0){doDelMember(k,null);return;}
+      setConfirm({kind:'member',id:k,title:'Удалить сотрудника?',
+        text:'У '+members[k].name+' осталось задач: '+n+'. Выберите, кому их передать.',
+        candidates:others,target:others[0][0]});
+    }).catch(function(err){
+      setBusy(false);
+      failToast(err,'Не удалось проверить задачи сотрудника');
+    });
   };
+
   var addChannel=function(){
+    if(busy) return;
     var label=newCh.trim(); if(!label){toast('Введите название команды');return;}
-    var id='c'+Date.now().toString(36);
+    var id='c'+Date.now().toString(36)+Math.random().toString(36).slice(2,5);
     var chObj={label:label,c:chColor};
-    setChannels(function(cs){var o=Object.assign({},cs);o[id]=chObj;return o;});
-    var u={}; u['channels/'+id]=chObj; fbUpdate(u);
-    setNewCh(''); logEv('admin','Админ: добавлена команда «'+label+'»'); toast('Канал добавлен: '+label);
+    var u={}; u['channels/'+id]=chObj;
+    setBusy(true);
+    fbCommit(u,{type:'admin',text:'Админ: добавлена команда «'+label+'»'}).then(function(){
+      setChannels(function(cs){var o=Object.assign({},cs);o[id]=chObj;return o;});
+      setNewCh('');
+      toast('Команда добавлена: '+label);
+    }).catch(function(err){ failToast(err,'Не удалось добавить команду'); })
+      .finally(function(){ setBusy(false); });
   };
+
   var doDelChannel=function(k,target){
+    if(busy) return;
     var label=channels[k].label;
-    var u={}; u['channels/'+k]=null;
-    tasks.forEach(function(t){
-      if(t.ch===k) u['tasks/'+fbTaskKey(t.id)+(target?'/ch':'')]=target||null;
-    });
-    setTasks(function(ts){
-      return target?ts.map(function(t){return t.ch===k?Object.assign({},t,{ch:target}):t;})
-                   :ts.filter(function(t){return t.ch!==k;});
-    });
-    setChannels(function(cs){var o=Object.assign({},cs);delete o[k];return o;});
-    fbUpdate(u);
-    setChF(function(a){return a.filter(function(x){return x!==k;});});
-    logEv('admin','Админ: удалён канал «'+label+'»'); toast('Команда удалена');
+    setBusy(true);
+    fbFetchFreshTasks().then(function(freshTasks){
+      var nowTs=Date.now();
+      var u={}; u['channels/'+k]=null;
+      freshTasks.forEach(function(t){
+        if(t.ch===k){
+          if(target){
+            u['tasks/'+fbTaskKey(t.id)+'/ch']=target;
+            u['tasks/'+fbTaskKey(t.id)+'/updatedAt']=nowTs;
+          } else {
+            u['tasks/'+fbTaskKey(t.id)]=null;
+          }
+        }
+      });
+      return fbCommit(u,{type:'admin',text:'Админ: удалена команда «'+label+'»'}).then(function(){
+        setTasks(function(ts){
+          return target?ts.map(function(t){return t.ch===k?Object.assign({},t,{ch:target}):t;})
+                       :ts.filter(function(t){return t.ch!==k;});
+        });
+        setChannels(function(cs){var o=Object.assign({},cs);delete o[k];return o;});
+        setChF(function(a){return a.filter(function(x){return x!==k;});});
+        toast('Команда удалена');
+      });
+    }).catch(function(err){ failToast(err,'Не удалось удалить команду'); })
+      .finally(function(){ setBusy(false); });
   };
+
   var askDelChannel=function(k){
-    if(Object.keys(channels).length<=1){toast('Нельзя удалить последний канал');return;}
-    var n=tasks.filter(function(t){return t.ch===k;}).length;
+    if(busy) return;
+    if(Object.keys(channels).length<=1){toast('Нельзя удалить последнюю команду');return;}
     var others=Object.entries(channels).filter(function(e){return e[0]!==k;});
-    if(n===0){doDelChannel(k,null);return;}
-    setConfirm({kind:'channel',id:k,title:'Удалить канал?',
-      text:'В команде «'+channels[k].label+'» задач: '+n+'. Выберите команду для переноса.',
-      candidates:others,target:others[0][0]});
+    setBusy(true);
+    fbFetchFreshTasks().then(function(freshTasks){
+      var n=freshTasks.filter(function(t){return t.ch===k;}).length;
+      setBusy(false);
+      if(n===0){doDelChannel(k,null);return;}
+      setConfirm({kind:'channel',id:k,title:'Удалить команду?',
+        text:'В команде «'+channels[k].label+'» задач: '+n+'. Выберите команду для переноса.',
+        candidates:others,target:others[0][0]});
+    }).catch(function(err){
+      setBusy(false);
+      failToast(err,'Не удалось проверить задачи команды');
+    });
   };
+
   var addProject=function(){
+    if(busy) return;
     var name=newPr.trim(); if(!name){toast('Введите название проекта');return;}
-    var id='pr'+Date.now().toString(36);
+    var id='pr'+Date.now().toString(36)+Math.random().toString(36).slice(2,5);
     var prObj={name:name,c:prColor,goal:'',archived:false};
-    setProjects(function(ps){var o=Object.assign({},ps);o[id]=prObj;return o;});
-    var u={}; u['projects/'+id]=prObj; fbUpdate(u);
-    setNewPr(''); logEv('admin','Админ: создан проект «'+name+'»'); toast('Проект создан: '+name);
+    var u={}; u['projects/'+id]=prObj;
+    setBusy(true);
+    fbCommit(u,{type:'admin',text:'Админ: создан проект «'+name+'»'}).then(function(){
+      setProjects(function(ps){var o=Object.assign({},ps);o[id]=prObj;return o;});
+      setNewPr('');
+      toast('Проект создан: '+name);
+    }).catch(function(err){ failToast(err,'Не удалось создать проект'); })
+      .finally(function(){ setBusy(false); });
   };
+
   var delProject=function(k){
-    var n=tasks.filter(function(t){return t.project===k;}).length;
+    if(busy) return;
     var name=projects[k].name;
-    var u={}; u['projects/'+k]=null;
-    tasks.forEach(function(t){
-      if(t.project===k) u['tasks/'+fbTaskKey(t.id)+'/project']=null;
-    });
-    setTasks(function(ts){return ts.map(function(t){return t.project===k?Object.assign({},t,{project:null}):t;});});
-    setProjects(function(ps){var o=Object.assign({},ps);delete o[k];return o;});
-    fbUpdate(u);
-    logEv('admin','Админ: удалён проект «'+name+'»');
-    toast('Проект удалён'+(n?', задачи отвязаны':''));
+    setBusy(true);
+    fbFetchFreshTasks().then(function(freshTasks){
+      var nowTs=Date.now();
+      var n=0;
+      var u={}; u['projects/'+k]=null;
+      freshTasks.forEach(function(t){
+        if(t.project===k){
+          n++;
+          u['tasks/'+fbTaskKey(t.id)+'/project']=null;
+          u['tasks/'+fbTaskKey(t.id)+'/updatedAt']=nowTs;
+        }
+      });
+      return fbCommit(u,{type:'admin',text:'Админ: удалён проект «'+name+'»'}).then(function(){
+        setTasks(function(ts){return ts.map(function(t){return t.project===k?Object.assign({},t,{project:null}):t;});});
+        setProjects(function(ps){var o=Object.assign({},ps);delete o[k];return o;});
+        toast('Проект удалён'+(n?', задачи отвязаны':''));
+      });
+    }).catch(function(err){ failToast(err,'Не удалось удалить проект'); })
+      .finally(function(){ setBusy(false); });
   };
+
   var toggleArchive=function(k){
+    if(busy) return;
     var nextArch=!projects[k].archived;
-    setProjects(function(ps){var o=Object.assign({},ps);o[k]=Object.assign({},ps[k],{archived:nextArch});return o;});
-    var u={}; u['projects/'+k+'/archived']=nextArch; fbUpdate(u);
-    toast(projects[k].archived?'Проект возвращён в активные':'Проект архивирован');
+    var u={}; u['projects/'+k+'/archived']=nextArch;
+    setBusy(true);
+    fbCommit(u).then(function(){
+      setProjects(function(ps){var o=Object.assign({},ps);o[k]=Object.assign({},ps[k],{archived:nextArch});return o;});
+      toast(nextArch?'Проект архивирован':'Проект возвращён в активные');
+    }).catch(function(err){ failToast(err,'Не удалось обновить проект'); })
+      .finally(function(){ setBusy(false); });
   };
+
   var addTaskType=function(){
+    if(busy) return;
     var label=newTT.trim(); if(!label){toast('Введите название типа');return;}
-    var id='tt'+Date.now().toString(36);
+    var id='tt'+Date.now().toString(36)+Math.random().toString(36).slice(2,5);
     var ttObj={label:label,c:ttColor};
-    setTaskTypes(function(tt){var o=Object.assign({},tt);o[id]=ttObj;return o;});
-    var u={}; u['taskTypes/'+id]=ttObj; fbUpdate(u);
-    setNewTT(''); logEv('admin','Админ: создан тип задачи «'+label+'»'); toast('Тип создан: '+label);
+    var u={}; u['taskTypes/'+id]=ttObj;
+    setBusy(true);
+    fbCommit(u,{type:'admin',text:'Админ: создан тип задачи «'+label+'»'}).then(function(){
+      setTaskTypes(function(tt){var o=Object.assign({},tt);o[id]=ttObj;return o;});
+      setNewTT('');
+      toast('Тип создан: '+label);
+    }).catch(function(err){ failToast(err,'Не удалось создать тип задачи'); })
+      .finally(function(){ setBusy(false); });
   };
+
   var delTaskType=function(k){
+    if(busy) return;
     var label=taskTypes[k].label;
-    var u={}; u['taskTypes/'+k]=null;
-    tasks.forEach(function(t){
-      if((t.types||[]).includes(k)){
-        u['tasks/'+fbTaskKey(t.id)+'/types']=(t.types||[]).filter(function(x){return x!==k;});
-      }
-    });
-    setTasks(function(ts){return ts.map(function(t){return Object.assign({},t,{types:(t.types||[]).filter(function(x){return x!==k;})});});});
-    setTaskTypes(function(tt){var o=Object.assign({},tt);delete o[k];return o;});
-    fbUpdate(u);
-    logEv('admin','Админ: удалён тип задачи «'+label+'»'); toast('Тип «'+label+'» удалён');
+    setBusy(true);
+    fbFetchFreshTasks().then(function(freshTasks){
+      var nowTs=Date.now();
+      var u={}; u['taskTypes/'+k]=null;
+      freshTasks.forEach(function(t){
+        if((t.types||[]).includes(k)){
+          u['tasks/'+fbTaskKey(t.id)+'/typesMap/'+fbSafeKey(k)]=null;
+          u['tasks/'+fbTaskKey(t.id)+'/updatedAt']=nowTs;
+        }
+      });
+      return fbCommit(u,{type:'admin',text:'Админ: удалён тип задачи «'+label+'»'}).then(function(){
+        setTasks(function(ts){return ts.map(function(t){return Object.assign({},t,{types:(t.types||[]).filter(function(x){return x!==k;})});});});
+        setTaskTypes(function(tt){var o=Object.assign({},tt);delete o[k];return o;});
+        toast('Тип «'+label+'» удалён');
+      });
+    }).catch(function(err){ failToast(err,'Не удалось удалить тип задачи'); })
+      .finally(function(){ setBusy(false); });
   };
+
   var doExport=function(){
-    var data=JSON.stringify({v:3,tasks:tasks,channels:channels,members:members,me:me,
-      projects:projects,taskTypes:taskTypes},null,2);
+    var data=JSON.stringify({
+      schemaVersion:SCHEMA_VERSION,
+      exportedAt:Date.now(),
+      tasks:tasks,channels:channels,members:members,me:me,
+      projects:projects,taskTypes:taskTypes
+    },null,2);
     var blob=new Blob([data],{type:'application/json'});
     var a=document.createElement('a');
     a.href=URL.createObjectURL(blob);
     a.download='potok-backup-'+iso(today())+'.json';
     a.click();
     setTimeout(function(){URL.revokeObjectURL(a.href);},1000);
-    logEv('admin','Админ: экспортирован бэкап данных'); toast('Бэкап экспортирован');
+    fbCommit({},{type:'admin',text:'Админ: экспортирован бэкап данных'}).catch(function(){});
+    toast('Бэкап экспортирован');
   };
+
   var doImport=function(e){
     var file=e.target.files&&e.target.files[0];
     e.target.value='';
     if(!file) return;
+    if(!canDestructive){
+      toast('Сначала включите режим обслуживания, чтобы исключить правки команды',null,'warn');
+      return;
+    }
     var reader=new FileReader();
     reader.onload=function(){
       try{
         var p=JSON.parse(reader.result);
-        if(!p||!Array.isArray(p.tasks)) throw new Error('bad');
-        var impTasks=p.tasks.map(normTask);
-        setTasks(impTasks);
+        if(!p||!Array.isArray(p.tasks)) throw new Error('Некорректный формат файла бэкапа');
+        var impTasks=p.tasks.map(function(t){return normTask(t,false);}).filter(Boolean);
         var nextCh=(p.channels&&Object.keys(p.channels).length)?p.channels:channels;
         var nextMem=(p.members&&Object.keys(p.members).length)?p.members:members;
         var nextPr=p.projects||projects;
         var nextTT=p.taskTypes||taskTypes;
-        if(p.channels&&Object.keys(p.channels).length) setChannels(p.channels);
-        if(p.members&&Object.keys(p.members).length) setMembers(p.members);
-        if(p.projects) setProjects(p.projects);
-        if(p.taskTypes) setTaskTypes(p.taskTypes);
-        fbReplaceAll({tasks:impTasks,channels:nextCh,members:nextMem,projects:nextPr,taskTypes:nextTT});
-        toast('Данные импортированы');
-      }catch(err){toast('Не удалось импортировать файл');}
+        setBusy(true);
+        fbImportBackup({
+          tasks:impTasks,
+          channels:nextCh,
+          members:nextMem,
+          projects:nextPr,
+          taskTypes:nextTT
+        }).then(function(){
+          setTasks(impTasks);
+          setChannels(nextCh);
+          setMembers(nextMem);
+          setProjects(nextPr);
+          setTaskTypes(nextTT);
+          toast('Бэкап успешно импортирован');
+        }).catch(function(err){
+          failToast(err,'Не удалось импортировать бэкап');
+        }).finally(function(){
+          setBusy(false);
+        });
+      }catch(err){
+        toast((err&&err.message)||'Не удалось прочитать JSON-файл',null,'warn');
+      }
     };
     reader.readAsText(file);
   };
+
+  var handleToggleMaintenance=function(){
+    if(busy) return;
+    setBusy(true);
+    toggleMaintenance(!maintActive).then(function(){
+      toast(!maintActive?'Режим обслуживания включён — правки команды приостановлены':'Режим обслуживания выключен — команда может работать');
+    }).catch(function(err){
+      failToast(err,'Не удалось переключить режим обслуживания');
+    }).finally(function(){
+      setBusy(false);
+    });
+  };
+
   var doConfirm=function(){
-    if(confirm.kind==='member') doDelMember(confirm.id,confirm.candidates?confirm.target:null);
-    if(confirm.kind==='channel') doDelChannel(confirm.id,confirm.candidates?confirm.target:null);
-    if(confirm.kind==='clear'){setTasks([]);fbUpdate({tasks:null});logEv('admin','Админ: очищены все задачи');toast('Все задачи удалены');}
+    var c=confirm;
     setConfirm(null);
+    if(!c) return;
+    if(c.kind==='member') doDelMember(c.id,c.candidates?c.target:null);
+    if(c.kind==='channel') doDelChannel(c.id,c.candidates?c.target:null);
+    if(c.kind==='clear'){
+      if(!canDestructive){
+        toast('Для очистки задач включите режим обслуживания',null,'warn');
+        return;
+      }
+      setBusy(true);
+      fbClearAllTasks().then(function(){
+        setTasks([]);
+        toast('Все задачи удалены');
+      }).catch(function(err){
+        failToast(err,'Не удалось очистить задачи');
+      }).finally(function(){
+        setBusy(false);
+      });
+    }
   };
 
   var swatches=function(cur,set){
@@ -486,7 +657,7 @@ function AdminView(props){
 
   return el(React.Fragment,null,
     el('div',{className:'agrid'},
-      // Команда
+      // Сотрудники и роли
       el('div',{className:'panel apanel'},
         el('h4',null,el(Icon,{d:IC.user,size:14}),'Сотрудники и роли'),
         Object.entries(members).map(function(e){
@@ -497,24 +668,24 @@ function AdminView(props){
               el('div',{className:'aname'},m.name,k===me&&el('span',{className:'you'},'вы')),
               el('div',{className:'asub'},tasks.filter(function(t){return t.who===k&&!isDone(t);}).length+' открытых задач')
             ),
-            el('select',{className:'rolesel',value:m.role||'member',title:'Роль',
+            el('select',{className:'rolesel',value:m.role||'member',title:'Роль',disabled:busy,
               onChange:function(ev){setRole(k,ev.target.value);}},
               el('option',{value:'admin'},'админ'),
               el('option',{value:'member'},'участник')
             ),
-            el('button',{className:'ibtn',title:'Удалить',onClick:function(){askDelMember(k);}},
+            el('button',{className:'ibtn',title:'Удалить',disabled:busy,onClick:function(){askDelMember(k);}},
               el(Icon,{d:IC.trash,size:14}))
           );
         }),
         el('div',{className:'aadd'},
-          el('input',{placeholder:'Имя Фамилия нового сотрудника…',value:newM,
+          el('input',{placeholder:'Имя Фамилия нового сотрудника…',value:newM,disabled:busy,
             onChange:function(e){setNewM(e.target.value);},
             onKeyDown:function(e){if(e.key==='Enter')addMember();}}),
-          el('button',{className:'btn pri',style:{height:40},onClick:addMember},
+          el('button',{className:'btn pri',style:{height:40},disabled:busy,onClick:addMember},
             el(Icon,{d:IC.plus,size:14,sw:2.4}),'Добавить')
         )
       ),
-      // Каналы
+      // Команды
       el('div',{className:'panel apanel',style:{animationDelay:'60ms'}},
         el('h4',null,el(Icon,{d:IC.board,size:14}),'Команды'),
         Object.entries(channels).map(function(e){
@@ -525,15 +696,15 @@ function AdminView(props){
               el('div',{className:'aname'},c.label),
               el('div',{className:'asub'},tasks.filter(function(t){return t.ch===k&&!isDone(t);}).length+' открытых задач')
             ),
-            el('button',{className:'ibtn',title:'Удалить',onClick:function(){askDelChannel(k);}},
+            el('button',{className:'ibtn',title:'Удалить',disabled:busy,onClick:function(){askDelChannel(k);}},
               el(Icon,{d:IC.trash,size:14}))
           );
         }),
         el('div',{className:'aadd'},
-          el('input',{placeholder:'Название новой команды…',value:newCh,
+          el('input',{placeholder:'Название новой команды…',value:newCh,disabled:busy,
             onChange:function(e){setNewCh(e.target.value);},
             onKeyDown:function(e){if(e.key==='Enter')addChannel();}}),
-          el('button',{className:'btn pri',style:{height:40},onClick:addChannel},
+          el('button',{className:'btn pri',style:{height:40},disabled:busy,onClick:addChannel},
             el(Icon,{d:IC.plus,size:14,sw:2.4}),'Добавить')
         ),
         swatches(chColor,setChColor)
@@ -549,9 +720,9 @@ function AdminView(props){
               el('div',{className:'aname'},p.name),
               el('div',{className:'asub'},tasks.filter(function(t){return t.project===k&&!isDone(t);}).length+' открытых · '+(p.goal||'без цели'))
             ),
-            el('button',{className:'ibtn',title:'Архивировать',onClick:function(){toggleArchive(k);}},
+            el('button',{className:'ibtn',title:'Архивировать',disabled:busy,onClick:function(){toggleArchive(k);}},
               el(Icon,{d:IC.folder,size:14})),
-            el('button',{className:'ibtn',title:'Удалить',onClick:function(){delProject(k);}},
+            el('button',{className:'ibtn',title:'Удалить',disabled:busy,onClick:function(){delProject(k);}},
               el(Icon,{d:IC.trash,size:14}))
           );
         }),
@@ -565,16 +736,16 @@ function AdminView(props){
                 el('div',{className:'aname'},p.name),
                 el('div',{className:'asub'},'в архиве')
               ),
-              el('button',{className:'ibtn',title:'Вернуть',onClick:function(){toggleArchive(k);}},
+              el('button',{className:'ibtn',title:'Вернуть',disabled:busy,onClick:function(){toggleArchive(k);}},
                 el(Icon,{d:IC.redo,size:14}))
             );
           })
         ),
         el('div',{className:'aadd'},
-          el('input',{placeholder:'Название нового проекта…',value:newPr,
+          el('input',{placeholder:'Название нового проекта…',value:newPr,disabled:busy,
             onChange:function(e){setNewPr(e.target.value);},
             onKeyDown:function(e){if(e.key==='Enter')addProject();}}),
-          el('button',{className:'btn pri',style:{height:40},onClick:addProject},
+          el('button',{className:'btn pri',style:{height:40},disabled:busy,onClick:addProject},
             el(Icon,{d:IC.plus,size:14,sw:2.4}),'Создать')
         ),
         swatches(prColor,setPrColor)
@@ -588,7 +759,7 @@ function AdminView(props){
             var k=e[0],tp=e[1];
             return el('span',{key:k,className:'ttype',style:{background:tp.c}},
               tp.label,
-              el('button',{onClick:function(){delTaskType(k);},title:'Удалить тип',
+              el('button',{disabled:busy,onClick:function(){delTaskType(k);},title:'Удалить тип',
                 style:{border:0,background:'rgba(255,255,255,.3)',borderRadius:'50%',width:14,height:14,
                   display:'grid',placeItems:'center',cursor:'pointer',color:'#fff',marginLeft:4}},
                 el(Icon,{d:IC.x,size:9}))
@@ -596,10 +767,10 @@ function AdminView(props){
           })
         ),
         el('div',{className:'aadd'},
-          el('input',{placeholder:'Название нового типа…',value:newTT,
+          el('input',{placeholder:'Название нового типа…',value:newTT,disabled:busy,
             onChange:function(e){setNewTT(e.target.value);},
             onKeyDown:function(e){if(e.key==='Enter')addTaskType();}}),
-          el('button',{className:'btn pri',style:{height:40},onClick:addTaskType},
+          el('button',{className:'btn pri',style:{height:40},disabled:busy,onClick:addTaskType},
             el(Icon,{d:IC.plus,size:14,sw:2.4}),'Создать тип')
         ),
         swatches(ttColor,setTtColor)
@@ -607,7 +778,7 @@ function AdminView(props){
       // Аккаунт
       el('div',{className:'panel apanel',style:{gridColumn:'1/-1',animationDelay:'240ms'}},
         el('h4',null,el(Icon,{d:IC.shield,size:14}),'Аккаунт и доступ'),
-        el('p',{className:'asub',style:{marginBottom:12}},'Вход — через Google-аккаунт. Роли меняются в списке «Команда и роли» выше.'),
+        el('p',{className:'asub',style:{marginBottom:12}},'Вход — через Google-аккаунт. Роли меняются в списке «Сотрудники и роли» выше.'),
         authUser&&el('div',{className:'arow2'},
           authUser.photoURL
             ? el('img',{src:authUser.photoURL,alt:'',style:{width:30,height:30,borderRadius:'50%'}})
@@ -619,26 +790,42 @@ function AdminView(props){
           el('button',{className:'btn ghost sm',onClick:onSignOut},'Выйти')
         )
       ),
-      // Данные
+      // Данные и режим обслуживания
       el('div',{className:'panel apanel',style:{gridColumn:'1/-1',animationDelay:'360ms'}},
-        el('h4',null,el(Icon,{d:IC.folder,size:14}),'Данные'),
+        el('h4',null,el(Icon,{d:IC.folder,size:14}),'Данные и резервные копии'),
         el('div',{className:'adata'},
           el('div',null,el('b',null,tasks.length),'задач'),
           el('div',null,el('b',null,Object.keys(members).length),'сотрудников'),
           el('div',null,el('b',null,Object.keys(channels).length),'команд'),
           el('div',null,el('b',null,Object.keys(projects).length),'проектов'),
-          el('div',null,el('b',null,Object.keys(taskTypes).length),'типов')
+          el('div',null,el('b',null,Object.keys(taskTypes).length),'типов'),
+          fbEnabled&&el('div',null,el('b',null,'v'+SCHEMA_VERSION),'схема БД')
+        ),
+        fbEnabled&&el('div',{className:'maint-box'+(maintActive?' on':'')},
+          el('div',{style:{flex:1,minWidth:0}},
+            el('b',null,maintActive?'Режим обслуживания активен':'Защищённый режим обслуживания'),
+            el('div',{className:'asub'},maintActive
+              ? 'Запись для команды временно заблокирована. Сейчас можно безопасно импортировать бэкап или очистить задачи.'
+              : 'Полный импорт бэкапа и массовая очистка базы доступны только в режиме обслуживания, чтобы не перезаписать работу коллег.')
+          ),
+          el('button',{className:'btn sm '+(maintActive?'pri':'ghost'),disabled:busy,onClick:handleToggleMaintenance},
+            maintActive?'Завершить обслуживание':'Включить обслуживание')
         ),
         el('div',{className:'abtns'},
-          el('button',{className:'btn ghost',onClick:doExport},el(Icon,{d:IC.up,size:14}),'Экспорт JSON'),
-          el('button',{className:'btn ghost',onClick:function(){fileRef.current&&fileRef.current.click();}},
+          el('button',{className:'btn ghost',disabled:busy,onClick:doExport},el(Icon,{d:IC.up,size:14}),'Экспорт JSON'),
+          el('button',{className:'btn ghost',disabled:busy||!canDestructive,
+            title:canDestructive?'Восстановить базу из JSON-бэкапа':'Сначала включите режим обслуживания',
+            onClick:function(){fileRef.current&&fileRef.current.click();}},
             el(Icon,{d:IC.right,size:14}),'Импорт JSON'),
           el('input',{ref:fileRef,type:'file',accept:'application/json,.json',style:{display:'none'},onChange:doImport}),
-          el('button',{className:'btn danger',onClick:function(){
-            setConfirm({kind:'clear',title:'Удалить все задачи?',
-              text:'Будет удалено задач: '+tasks.length+'. Действие необратимо (без бэкапа).'});
-          }},el(Icon,{d:IC.trash,size:14}),'Очистить задачи'),
-          el('button',{className:'btn danger',onClick:resetDemo},el(Icon,{d:IC.redo,size:14}),'Сбросить демо')
+          el('button',{className:'btn danger',disabled:busy||!canDestructive,
+            title:canDestructive?'Удалить все задачи':'Сначала включите режим обслуживания',
+            onClick:function(){
+              setConfirm({kind:'clear',title:'Удалить все задачи?',
+                text:'Будет удалено задач: '+tasks.length+'. Действие необратимо (без бэкапа).'});
+            }},el(Icon,{d:IC.trash,size:14}),'Очистить задачи'),
+          !fbEnabled&&el('button',{className:'btn danger',disabled:busy,onClick:resetDemo},
+            el(Icon,{d:IC.redo,size:14}),'Сбросить демо')
         )
       )
     ),
