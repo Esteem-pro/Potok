@@ -151,7 +151,7 @@ function TaskModal(props){
 
   var set=function(k,v){setF(function(s){var o=Object.assign({},s);o[k]=v;return o;});};
 
-useEffect(function(){
+  useEffect(function(){
     var h=function(e){if(e.key==='Escape'&&!window.__potokLightboxOpen)onClose();};
     window.addEventListener('keydown',h);
     return function(){window.removeEventListener('keydown',h);};
@@ -164,26 +164,49 @@ useEffect(function(){
     document.addEventListener('mousedown',h);
     return function(){document.removeEventListener('mousedown',h);};
   },[]);
+
   var fRef=useRef(f); fRef.current=f;
+  var lastSavedRef=useRef(init?f:null);
   var autoRef=useRef(onAutoSave); autoRef.current=onAutoSave;
   var createRef=useRef(onCreate); createRef.current=onCreate;
-var saveTimer=useRef(null);
+  var saveTimer=useRef(null);
   var mounted=useRef(false);
   var deletedRef=useRef(false);
+
+  var diffFields=function(prev,cur){
+    if(!prev) return null;
+    var patch={}, changed=false;
+    ['board','col','title','desc','ch','who','pr','due','sub','coms','types','attachments','repeat','project'].forEach(function(k){
+      if(JSON.stringify(prev[k])!==JSON.stringify(cur[k])){
+        patch[k]=cur[k];
+        changed=true;
+      }
+    });
+    return changed?patch:null;
+  };
+  var flushSave=function(allowSetState){
+    var cur=fRef.current;
+    if(!cur||!cur.title.trim()) return;
+    if(!cur.id){
+      var t=createRef.current(Object.assign({},cur));
+      if(t){
+        lastSavedRef.current=t;
+        fRef.current=Object.assign({},cur,{id:t.id});
+        if(allowSetState) setF(function(prev){return Object.assign({},prev,{id:t.id});});
+      }
+    } else {
+      var patch=diffFields(lastSavedRef.current,cur);
+      if(patch){
+        autoRef.current(cur.id,patch);
+        lastSavedRef.current=cur;
+      }
+    }
+  };
 
   useEffect(function(){
     if(!mounted.current){mounted.current=true;return;}
     if(saveTimer.current) clearTimeout(saveTimer.current);
-    saveTimer.current=setTimeout(function(){
-      var cur=fRef.current;
-      if(!cur||!cur.title.trim()) return;
-      if(!cur.id){
-        var t=createRef.current(Object.assign({},cur));
-        if(t) setF(function(prev){return Object.assign({},prev,{id:t.id});});
-      } else {
-        autoRef.current(cur);
-      }
-    },500);
+    saveTimer.current=setTimeout(function(){ flushSave(true); },500);
     return function(){ if(saveTimer.current) clearTimeout(saveTimer.current); };
   },[f]);
 
@@ -191,13 +214,10 @@ var saveTimer=useRef(null);
     return function(){
       if(saveTimer.current) clearTimeout(saveTimer.current);
       if(deletedRef.current) return;
-      var cur=fRef.current;
-      if(cur&&cur.title.trim()){
-        if(!cur.id){ createRef.current(Object.assign({},cur)); }
-        else { autoRef.current(cur); }
-      }
+      flushSave(false);
     };
   },[]);
+
   var subDone=f.sub.filter(function(s){return s.done;}).length;
   var setSub=function(i,patch){
     setF(function(s){return Object.assign({},s,{sub:s.sub.map(function(x,j){return j===i?Object.assign({},x,patch):x;})});});
@@ -212,11 +232,11 @@ var saveTimer=useRef(null);
   var submitType=function(){
     var label=ttInput.trim(); if(!label)return;
     var match=Object.entries(taskTypes).find(function(e){return e[1].label.toLowerCase()===label.toLowerCase();});
-if(match) toggleType(match[0]);
+    if(match) toggleType(match[0]);
     else if(createType) toggleType(createType(label, ttColor));
     setTtInput('');
   };
-var isAdmin=(members[me]||{}).role==='admin';
+  var isAdmin=(members[me]||{}).role==='admin';
   var addCom=function(){
     if(!comText.trim())return;
     setF(function(s){return Object.assign({},s,{coms:s.coms.concat([{who:me,ts:Date.now(),text:comText.trim()}])});});
@@ -332,7 +352,7 @@ var isAdmin=(members[me]||{}).role==='admin';
         ),
 
         el('div',{className:'mrow c3'},
-        el('div',{className:'msec'},
+          el('div',{className:'msec'},
             el('label',null,'Дедлайн'),
             el('input',{type:'date',value:f.due,onChange:function(e){if(e.target.value) set('due',e.target.value);}})
           ),
@@ -399,7 +419,7 @@ var isAdmin=(members[me]||{}).role==='admin';
           el('label',null,'Комментарии'+(f.coms.length>0?' · '+f.coms.length:'')),
           el('div',{className:'cmts'},
             f.coms.length===0&&el('div',{className:'cempty'},'Пока тихо — напишите первым.'),
-f.coms.map(function(c,i){
+            f.coms.map(function(c,i){
               var canDel=isAdmin||c.who===me;
               return el('div',{key:i,className:'cmt'},
                 el(Avatar,{id:c.who,size:24}),
