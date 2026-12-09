@@ -210,7 +210,7 @@ function PhotoStrip(props){
   return el(React.Fragment,null,
     el('div',{className:'pcover-wrap',title:'Клик — открыть фото ('+att.length+')',
       onClick:function(e){e.stopPropagation();setOpen(true);}},
-      el('img',{src:first.thumb||first.full,alt:first.name||'',className:'pcover'}),
+      el('img',{src:first.thumb||first.full,alt:first.name||'',className:'pcover',draggable:false}),
       att.length>1&&el('span',{className:'pcover-cnt'},
         el(Icon,{d:IC.camera,size:11}),att.length)
     ),
