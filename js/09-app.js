@@ -1,5 +1,5 @@
 // js/09-app.js
-// Главный компонент приложения + синхронизация с Firebase RTDB + роли
+// Главный компонент приложения + точечная синхронизация с Firebase RTDB + роли
 
 var el = React.createElement;
 function App(props){
@@ -7,7 +7,7 @@ function App(props){
   var onSignOut=props.onSignOut||function(){};
   var saved = useRef(loadState()).current || {};
 
- var r1=useState('mine'),view=r1[0],setView=r1[1];
+  var r1=useState('mine'),view=r1[0],setView=r1[1];
   var rSide=useState(function(){return window.innerWidth>1040;}),sideOpen=rSide[0],setSideOpen=rSide[1];
   var goView=function(v){setView(v);if(window.innerWidth<=1040)setSideOpen(false);};
   var r2=useState(saved.ui&&saved.ui.mode||'board'),mode=r2[0],setMode=r2[1];
@@ -27,7 +27,7 @@ function App(props){
     var src=saved.members&&Object.keys(saved.members).length?saved.members:DEFAULT_MEMBERS;
     return saved.me&&src[saved.me]?saved.me:Object.keys(src)[0];
   }),me=r10[0],setMe=r10[1];
-var r12=useState(saved.projects&&Object.keys(saved.projects).length?saved.projects:DEFAULT_PROJECTS),projects=r12[0],setProjects=r12[1];
+  var r12=useState(saved.projects&&Object.keys(saved.projects).length?saved.projects:DEFAULT_PROJECTS),projects=r12[0],setProjects=r12[1];
   var r13=useState(saved.taskTypes&&Object.keys(saved.taskTypes).length?saved.taskTypes:DEFAULT_TASK_TYPES),taskTypes=r13[0],setTaskTypes=r13[1];
   var r15=useState(saved.cardFields||DEFAULT_CARD_FIELDS),cardFields=r15[0],setCardFields=r15[1];
   var r16=useState(saved.scratch||''),scratch=r16[0],setScratch=r16[1];
@@ -52,7 +52,7 @@ var r12=useState(saved.projects&&Object.keys(saved.projects).length?saved.projec
     document.documentElement.classList.toggle('dark',theme==='dark');
   },[theme]);
 
-useEffect(function(){
+  useEffect(function(){
     var tid=setTimeout(function(){
       try{
         localStorage.setItem(LS_KEY,JSON.stringify({
@@ -64,53 +64,196 @@ useEffect(function(){
     },400);
     return function(){clearTimeout(tid);};
   },[tasks,log,channels,members,me,projects,taskTypes,cardFields,scratch,theme,mode,group,sort]);
-  /* ===== FIREBASE RTDB ===== */
+
+  /* ===== FIREBASE RTDB (точечная синхронизация по ID) ===== */
   var fbEnabled=!!(window.firebase&&window.FIREBASE_CONFIG&&window.FIREBASE_CONFIG.databaseURL);
   var fbRef=useRef(null);
-  var fbSilent=useRef(false);
   var fbReady=useRef(!fbEnabled);
   var rFb=useState(!fbEnabled), fbSynced=rFb[0], setFbSynced=rFb[1];
+  var tasksRef=useRef(tasks); tasksRef.current=tasks;
+  var channelsRef=useRef(channels); channelsRef.current=channels;
+  var membersRef=useRef(members); membersRef.current=members;
+  var projectsRef=useRef(projects); projectsRef.current=projects;
+  var taskTypesRef=useRef(taskTypes); taskTypesRef.current=taskTypes;
+  var logRef=useRef(log); logRef.current=log;
+
+  var fbTaskKey=function(id){ return 't_'+String(id); };
+  var fbClean=function(v){
+    if(v===undefined) return null;
+    if(v===null||typeof v!=='object') return v;
+    if(Array.isArray(v)) return v.map(fbClean);
+    var out={};
+    Object.keys(v).forEach(function(k){
+      if(v[k]!==undefined) out[k]=fbClean(v[k]);
+    });
+    return out;
+  };
+  var fbUpdate=function(updates){
+    if(!fbEnabled||!fbRef.current||!fbReady.current||!updates||!Object.keys(updates).length) return;
+    try{ fbRef.current.update(updates); }catch(e){ console.warn('FB update failed:',e); }
+  };
+  var fbSetTask=function(t){
+    var u={}; u['tasks/'+fbTaskKey(t.id)]=fbClean(t);
+    fbUpdate(u);
+  };
+  var fbPatchTask=function(id, patch){
+    if(!patch) return;
+    var u={}, base='tasks/'+fbTaskKey(id)+'/';
+    Object.keys(patch).forEach(function(k){ u[base+k]=fbClean(patch[k]); });
+    fbUpdate(u);
+  };
+  var fbDelTask=function(id){
+    var u={}; u['tasks/'+fbTaskKey(id)]=null;
+    fbUpdate(u);
+  };
+  var fbReplaceAll=function(data){
+    if(!fbEnabled||!fbRef.current||!fbReady.current) return;
+    try{
+      var payload={};
+      if(data.tasks){
+        var tm={};
+        data.tasks.forEach(function(t){ tm[fbTaskKey(t.id)]=fbClean(t); });
+        payload.tasks=tm;
+      }
+      if(data.channels) payload.channels=fbClean(data.channels);
+      if(data.members) payload.members=fbClean(data.members);
+      if(data.projects) payload.projects=fbClean(data.projects);
+      if(data.taskTypes) payload.taskTypes=fbClean(data.taskTypes);
+      if(data.log){
+        var lm={};
+        data.log.slice(0,100).forEach(function(e){ if(e&&e.id) lm[e.id]=fbClean(e); });
+        payload.log=lm;
+      }
+      fbRef.current.update(payload);
+    }catch(e){ console.warn('FB replace failed:',e); }
+  };
+
   useEffect(function(){
     if(!fbEnabled) return;
+    var cancelled=false, cleanups=[];
     try{
       if(!firebase.apps.length) firebase.initializeApp(window.FIREBASE_CONFIG);
-      fbRef.current=firebase.database().ref('potok');
-      var onVal=function(snap){
+      var root=firebase.database().ref('potok');
+      fbRef.current=root;
+      root.once('value',function(snap){
+        if(cancelled) return;
         var v=snap.val();
+        if(!v){
+          var initTasks={}, initLog={};
+          tasksRef.current.forEach(function(t){ initTasks[fbTaskKey(t.id)]=fbClean(t); });
+          logRef.current.slice(0,60).forEach(function(e){ if(e&&e.id) initLog[e.id]=fbClean(e); });
+          root.transaction(function(cur){
+            if(cur) return;
+            return {
+              tasks:initTasks,
+              channels:fbClean(channelsRef.current),
+              members:fbClean(membersRef.current),
+              projects:fbClean(projectsRef.current),
+              taskTypes:fbClean(taskTypesRef.current),
+              log:initLog
+            };
+          });
+        } else {
+          if(v.tasks){
+            var rawTasks=Array.isArray(v.tasks)?v.tasks:Object.values(v.tasks);
+            var list=rawTasks.filter(Boolean).map(function(t){ return normTask(t,true); });
+            setTasks(list);
+            var needsMig=Array.isArray(v.tasks)||Object.keys(v.tasks).some(function(k){ return k.indexOf('t_')!==0; });
+            if(needsMig){
+              var mig={};
+              list.forEach(function(t){ mig[fbTaskKey(t.id)]=fbClean(t); });
+              root.child('tasks').set(mig);
+            }
+          } else {
+            setTasks([]);
+          }
+          if(v.channels&&Object.keys(v.channels).length) setChannels(v.channels);
+          if(v.members&&Object.keys(v.members).length) setMembers(v.members);
+          if(v.projects) setProjects(v.projects);
+          if(v.taskTypes) setTaskTypes(v.taskTypes);
+          if(v.log){
+            var larr=(Array.isArray(v.log)?v.log:Object.values(v.log))
+              .filter(Boolean).sort(function(a,b){ return (b.ts||0)-(a.ts||0); });
+            setLog(larr);
+            if(Array.isArray(v.log)){
+              var lmig={};
+              larr.slice(0,100).forEach(function(e){ if(e&&e.id) lmig[e.id]=fbClean(e); });
+              root.child('log').set(lmig);
+            }
+          } else {
+            setLog([]);
+          }
+        }
         fbReady.current=true;
         setFbSynced(true);
-        if(!v) return;
-        fbSilent.current=true;
-        if(v.tasks){
-          var arr=Array.isArray(v.tasks)?v.tasks:Object.values(v.tasks);
-          setTasks(arr.filter(Boolean).map(function(t){return normTask(t,true);}));
-        }
-if(v.channels&&Object.keys(v.channels).length) setChannels(v.channels);
-        if(v.members&&Object.keys(v.members).length) setMembers(v.members);
-        if(v.projects) setProjects(v.projects);
-        if(v.taskTypes) setTaskTypes(v.taskTypes);
-        if(Array.isArray(v.log)) setLog(v.log);
-        setTimeout(function(){fbSilent.current=false;},400);
-      };
-      fbRef.current.on('value',onVal);
-      console.log('✓ Firebase RTDB подключён');
-      return function(){ fbRef.current && fbRef.current.off('value',onVal); };
+
+        var tRef=root.child('tasks');
+        var onAdd=function(s){
+          var val=s.val(); if(!val||val.id==null) return;
+          var nt=normTask(val,true);
+          setTasks(function(prev){
+            if(prev.some(function(x){ return x.id===nt.id; })) return prev;
+            return [nt].concat(prev);
+          });
+        };
+        var onChg=function(s){
+          var val=s.val(); if(!val||val.id==null) return;
+          var nt=normTask(val,true);
+          setTasks(function(prev){
+            var found=false;
+            var next=prev.map(function(x){ if(x.id===nt.id){ found=true; return nt; } return x; });
+            return found?next:[nt].concat(prev);
+          });
+        };
+        var onRem=function(s){
+          var val=s.val();
+          var rid=(val&&val.id!=null)?val.id:Number(String(s.key).replace(/^t_/,''));
+          setTasks(function(prev){ return prev.filter(function(x){ return x.id!==rid; }); });
+        };
+        tRef.on('child_added',onAdd);
+        tRef.on('child_changed',onChg);
+        tRef.on('child_removed',onRem);
+        cleanups.push(function(){ tRef.off('child_added',onAdd); tRef.off('child_changed',onChg); tRef.off('child_removed',onRem); });
+
+        var chRef=root.child('channels');
+        var onCh=function(s){ var val=s.val(); if(val&&Object.keys(val).length) setChannels(val); };
+        chRef.on('value',onCh);
+        cleanups.push(function(){ chRef.off('value',onCh); });
+
+        var mRef=root.child('members');
+        var onM=function(s){ var val=s.val(); if(val&&Object.keys(val).length) setMembers(val); };
+        mRef.on('value',onM);
+        cleanups.push(function(){ mRef.off('value',onM); });
+
+        var pRef=root.child('projects');
+        var onP=function(s){ setProjects(s.val()||{}); };
+        pRef.on('value',onP);
+        cleanups.push(function(){ pRef.off('value',onP); });
+
+        var ttRef=root.child('taskTypes');
+        var onTT=function(s){ setTaskTypes(s.val()||{}); };
+        ttRef.on('value',onTT);
+        cleanups.push(function(){ ttRef.off('value',onTT); });
+
+        var lRef=root.child('log').limitToLast(100);
+        var onL=function(s){
+          var val=s.val();
+          if(!val){ setLog([]); return; }
+          var arr=(Array.isArray(val)?val:Object.values(val))
+            .filter(Boolean).sort(function(a,b){ return (b.ts||0)-(a.ts||0); });
+          setLog(arr);
+        };
+        lRef.on('value',onL);
+        cleanups.push(function(){ lRef.off('value',onL); });
+      });
+      console.log('✓ Firebase RTDB подключён (точечная синхронизация)');
+      return function(){ cancelled=true; cleanups.forEach(function(fn){ fn(); }); };
     }catch(e){
       console.warn('Firebase init failed:',e);
       fbReady.current=true;
       setFbSynced(true);
     }
   },[]);
-useEffect(function(){
-    if(!fbEnabled||!fbRef.current||!fbReady.current||fbSilent.current) return;
-    var t=setTimeout(function(){
-      try{
-        fbRef.current.set({tasks:tasks,channels:channels,members:members,
-          projects:projects,taskTypes:taskTypes,log:log.slice(0,60)});
-      }catch(e){}
-    },800);
-    return function(){clearTimeout(t);};
-  },[tasks,channels,members,projects,taskTypes,log]);
 
   /* тик таймеров */
   var anyRunning=useMemo(function(){
@@ -127,27 +270,37 @@ useEffect(function(){
     var t=tasks.find(function(x){return x.id===id;});
     if(!t) return;
     var wasRunning=t.time&&t.time.run;
-    setTasks(function(ts){
-      return ts.map(function(x){
-        if(x.id===id){
-          var cur=x.time||{s:0,run:null};
-          if(cur.run) return Object.assign({},x,{time:{s:cur.s+Math.round((Date.now()-cur.run)/1000),run:null}});
-          return Object.assign({},x,{time:{s:cur.s,run:Date.now()}});
-        }
-        if(x.time&&x.time.run) return Object.assign({},x,{time:{s:x.time.s+Math.round((Date.now()-x.time.run)/1000),run:null}});
-        return x;
-      });
+    var nowTs=Date.now(), u={}, changed={};
+    tasks.forEach(function(x){
+      if(x.id===id){
+        var cur=x.time||{s:0,run:null};
+        var nt=cur.run
+          ? {s:cur.s+Math.round((nowTs-cur.run)/1000),run:null}
+          : {s:cur.s,run:nowTs};
+        changed[x.id]=nt;
+        u['tasks/'+fbTaskKey(x.id)+'/time']=nt;
+      } else if(x.time&&x.time.run){
+        var stopped={s:x.time.s+Math.round((nowTs-x.time.run)/1000),run:null};
+        changed[x.id]=stopped;
+        u['tasks/'+fbTaskKey(x.id)+'/time']=stopped;
+      }
     });
+    setTasks(function(ts){
+      return ts.map(function(x){return changed[x.id]?Object.assign({},x,{time:changed[x.id]}):x;});
+    });
+    fbUpdate(u);
     if(!wasRunning) toast('Таймер запущен: «'+(t.title.length>30?t.title.slice(0,30)+'…':t.title)+'»');
   };
   var resetTimer=function(id){
+    var nt={s:0,run:null};
     setTasks(function(ts){
-      return ts.map(function(x){return x.id===id?Object.assign({},x,{time:{s:0,run:null}}):x;});
+      return ts.map(function(x){return x.id===id?Object.assign({},x,{time:nt}):x;});
     });
+    fbPatchTask(id,{time:nt});
     toast('Таймер сброшен');
   };
 
-var toggleDoneRef=useRef(null);
+  var toggleDoneRef=useRef(null);
   var ctx=useMemo(function(){
     return {channels:channels,members:members,me:me,now:now,
       toggleTimer:toggleTimer,resetTimer:resetTimer,
@@ -166,9 +319,12 @@ var toggleDoneRef=useRef(null);
     setToasts(function(t){return t.filter(function(x){return x.id!==id;});});
   };
   var logEv=function(type,text){
+    var ev={id:'e'+Date.now()+Math.random().toString(16).slice(2),ts:Date.now(),type:type,text:text};
     setLog(function(l){
-      return [{id:'e'+Date.now()+Math.random().toString(16).slice(2),ts:Date.now(),type:type,text:text}].concat(l).slice(0,160);
+      return [ev].concat(l).slice(0,160);
     });
+    var u={}; u['log/'+ev.id]=ev;
+    fbUpdate(u);
   };
   var toggle=function(val,cur,set){
     set(cur.includes(val)?cur.filter(function(x){return x!==val;}):cur.concat([val]));
@@ -197,14 +353,17 @@ var toggleDoneRef=useRef(null);
     var parts=(authUser.displayName||authUser.email||'?').split(/\s+/);
     var ini=parts.map(function(w){return w[0];}).slice(0,2).join('').toUpperCase()||'?';
     var short=parts.length>1?parts[0]+' '+parts[1][0]+'.':(parts[0]||'?');
+    var newMem={name:authUser.displayName||email,short:short,ini:ini,
+      c:MEMBER_PALETTE[Object.keys(members).length%MEMBER_PALETTE.length],
+      role:isAdmin?'admin':'member',uid:authUser.uid,email:authUser.email,
+      photo:authUser.photoURL||null};
     setMembers(function(m){
       var o=Object.assign({},m);
-      o[key]={name:authUser.displayName||email,short:short,ini:ini,
-        c:MEMBER_PALETTE[Object.keys(m).length%MEMBER_PALETTE.length],
-        role:isAdmin?'admin':'member',uid:authUser.uid,email:authUser.email,
-        photo:authUser.photoURL||null};
+      o[key]=newMem;
       return o;
     });
+    var u={}; u['members/'+key]=fbClean(newMem);
+    fbUpdate(u);
     setMe(key);
     logEv('admin','Вход: '+email+(isAdmin?' (админ)':''));
   },[authUser,members,fbSynced]);
@@ -306,7 +465,7 @@ var toggleDoneRef=useRef(null);
     return fns[sort]||function(){return 0;};
   },[sort,channels,members]);
 
- var favCount=useMemo(function(){
+  var favCount=useMemo(function(){
     return tasks.filter(function(t){return t.fav&&!isDone(t);}).length;
   },[tasks]);
 
@@ -327,6 +486,7 @@ var toggleDoneRef=useRef(null);
       sub:(t.sub||[]).map(function(s){return Object.assign({},s,{done:false});}),
       attachments:[],pinned:false,fav:false});
     setTasks(function(ts){return [nt].concat(ts);});
+    fbSetTask(nt);
     logEv('repeat','Повтор: «'+t.title+'» → '+fmt(pdate(nd)));
     toast('Повторяющаяся задача: следующий срок '+fmt(pdate(nd)));
   };
@@ -336,12 +496,13 @@ var toggleDoneRef=useRef(null);
     setTasks(function(ts){
       return ts.map(function(x){return x.id===id?Object.assign({},x,{col:col}):x;});
     });
+    fbPatchTask(id,{col:col});
     var ct=(colsOf(t.board||'main').find(function(c){return c.id===col;})||{t:'?'}).t;
     if(col===doneCol(t.board||'main')){
       logEv('done','«'+t.title+'» — готово');
       toast('Готово: «'+(t.title.length>28?t.title.slice(0,28)+'…':t.title)+'»');
       if(t.repeat!=='none') spawnRepeat(Object.assign({},t,{col:col}));
-   } else {
+    } else {
       logEv('move','«'+t.title+'» → '+ct);
       toast('Перенесено в «'+ct+'»');
     }
@@ -355,6 +516,7 @@ var toggleDoneRef=useRef(null);
       setTasks(function(ts){
         return ts.map(function(x){return x.id===id?Object.assign({},x,{prevCol:x.col,col:dc}):x;});
       });
+      fbPatchTask(id,{prevCol:t.col,col:dc});
       logEv('done','«'+t.title+'» — готово');
       toast('Готово: «'+(t.title.length>28?t.title.slice(0,28)+'…':t.title)+'»');
       if(t.repeat!=='none') spawnRepeat(Object.assign({},t,{col:dc}));
@@ -375,6 +537,7 @@ var toggleDoneRef=useRef(null);
     setTasks(function(ts){
       return ts.map(function(x){return x.id===id?Object.assign({},x,{due:nd}):x;});
     });
+    fbPatchTask(id,{due:nd});
     var bl=(DAY_BUCKETS.find(function(b){return b.id===bucket;})||{}).t;
     logEv('move','«'+t.title+'» → '+bl);
     toast('Дедлайн: '+bl.toLowerCase()+(bucket==='week'||bucket==='later'?' ('+fmt(pdate(nd))+')':''));
@@ -385,6 +548,7 @@ var toggleDoneRef=useRef(null);
     setTasks(function(ts){
       return ts.map(function(x){return x.id===id?Object.assign({},x,{pinned:!x.pinned}):x;});
     });
+    fbPatchTask(id,{pinned:!t.pinned});
     logEv('pin','«'+t.title+'» '+(t.pinned?'откреплена':'закреплена'));
     toast(t.pinned?'Задача откреплена':'Задача закреплена 📌');
   };
@@ -394,6 +558,7 @@ var toggleDoneRef=useRef(null);
     setTasks(function(ts){
       return ts.map(function(x){return x.id===id?Object.assign({},x,{fav:!x.fav}):x;});
     });
+    fbPatchTask(id,{fav:!t.fav});
     logEv('fav','«'+t.title+'» '+(t.fav?'убрана из избранного':'добавлена в избранное'));
     toast(t.fav?'Убрано из избранного':'Добавлено в избранное ⭐');
   };
@@ -402,6 +567,8 @@ var toggleDoneRef=useRef(null);
     var c=color||colors[Math.floor(Math.random()*colors.length)];
     var id='tt'+Date.now().toString(36);
     setTaskTypes(function(tt){var o=Object.assign({},tt);o[id]={label:label,c:c};return o;});
+    var u={}; u['taskTypes/'+id]={label:label,c:c};
+    fbUpdate(u);
     logEv('admin','Создан тип задачи «'+label+'»');
     toast('Тип «'+label+'» создан');
     return id;
@@ -413,27 +580,32 @@ var toggleDoneRef=useRef(null);
       setTasks(function(ts){
         return ts.map(function(x){return x.id===f.id?merged:x;});
       });
+      fbSetTask(merged);
       logEv('edit','Изменена «'+f.title+'»');
       toast('Изменения сохранены');
       if(cur&&!isDone(cur)&&isDone(merged)&&merged.repeat!=='none') spawnRepeat(merged);
     } else {
       var t=Object.assign({},f,{id:nextTaskId()});
       setTasks(function(ts){return [t].concat(ts);});
+      fbSetTask(t);
       logEv('create','Создана «'+t.title+'»');
       toast('Задача создана');
     }
     setModal(null);
   };
-  var autoSave=function(f){
-    var cur=tasks.find(function(x){return x.id===f.id;});
+  var autoSave=function(id,patch){
+    if(!id||!patch||!Object.keys(patch).length) return;
+    var cur=tasksRef.current.find(function(x){return x.id===id;});
     if(!cur) return;
-    var merged=Object.assign({},f,{time:cur.time});
-    setTasks(function(ts){return ts.map(function(x){return x.id===f.id?merged:x;});});
+    var merged=Object.assign({},cur,patch);
+    setTasks(function(ts){return ts.map(function(x){return x.id===id?Object.assign({},x,patch):x;});});
+    fbPatchTask(id,patch);
     if(!isDone(cur)&&isDone(merged)&&merged.repeat!=='none') spawnRepeat(merged);
   };
   var createDraft=function(f){
     var t=Object.assign({},f,{id:nextTaskId()});
     setTasks(function(ts){return [t].concat(ts);});
+    fbSetTask(t);
     logEv('create','Создана «'+t.title+'»');
     toast('Задача создана');
     setModal(function(m){return m?Object.assign({},m,{mode:'edit',t:t}):m;});
@@ -441,25 +613,32 @@ var toggleDoneRef=useRef(null);
   };
   var patchTask=function(id,patch){
     setTasks(function(ts){return ts.map(function(x){return x.id===id?Object.assign({},x,patch):x;});});
+    fbPatchTask(id,patch);
   };
   var deleteTask=function(id){
     var t=tasks.find(function(x){return x.id===id;});
+    if(!t) return;
     setTasks(function(ts){return ts.filter(function(x){return x.id!==id;});});
+    fbDelTask(id);
     setModal(null);
     logEv('del','Удалена «'+t.title+'»');
     toast('Задача удалена',{label:'Вернуть',fn:function(){
       setTasks(function(ts){return [t].concat(ts);});
+      fbSetTask(t);
       logEv('create','Восстановлена «'+t.title+'»');
     }});
   };
-var resetDemo=function(){
+  var resetDemo=function(){
     try{localStorage.removeItem(LS_KEY);}catch(e){}
-    setTasks(SEED.map(normTask)); setLog(SEED_LOG);
+    var demoTasks=SEED.map(normTask);
+    setTasks(demoTasks); setLog(SEED_LOG);
     setChannels(DEFAULT_CHANNELS); setMembers(DEFAULT_MEMBERS);
     setProjects(DEFAULT_PROJECTS); setTaskTypes(DEFAULT_TASK_TYPES);
     setCardFields(DEFAULT_CARD_FIELDS);
     setScratch(''); setMe('ak');
     resetF(); setSelectedIds([]);
+    fbReplaceAll({tasks:demoTasks,channels:DEFAULT_CHANNELS,members:DEFAULT_MEMBERS,
+      projects:DEFAULT_PROJECTS,taskTypes:DEFAULT_TASK_TYPES,log:SEED_LOG});
     toast('Демо-данные восстановлены');
   };
 
@@ -480,19 +659,19 @@ var resetDemo=function(){
     if(!quickDD) return;
     var field=quickDD.field,taskId=quickDD.taskId;
     if(field==='channel'){
-      setTasks(function(ts){return ts.map(function(x){return x.id===taskId?Object.assign({},x,{ch:value}):x;});});
+      patchTask(taskId,{ch:value});
       toast('Команда: '+channels[value].label);
     } else if(field==='assignee'){
-      setTasks(function(ts){return ts.map(function(x){return x.id===taskId?Object.assign({},x,{who:value}):x;});});
+      patchTask(taskId,{who:value});
       toast('Исполнитель: '+members[value].short);
     } else if(field==='priority'){
-      setTasks(function(ts){return ts.map(function(x){return x.id===taskId?Object.assign({},x,{pr:value}):x;});});
+      patchTask(taskId,{pr:value});
       toast('Приоритет: '+PR[value].label);
-} else if(field==='project'){
-      setTasks(function(ts){return ts.map(function(x){return x.id===taskId?Object.assign({},x,{project:value||null}):x;});});
+    } else if(field==='project'){
+      patchTask(taskId,{project:value||null});
       toast(value?'Проект: '+projects[value].name:'Проект снят');
     } else if(field==='repeat'){
-      setTasks(function(ts){return ts.map(function(x){return x.id===taskId?Object.assign({},x,{repeat:value}):x;});});
+      patchTask(taskId,{repeat:value});
       toast('Повтор: '+REPEAT[value].l.toLowerCase());
     }
   };
@@ -532,6 +711,9 @@ var resetDemo=function(){
       setTasks(function(ts){
         return ts.map(function(x){return targets[x.id]?Object.assign({},x,{col:targets[x.id]}):x;});
       });
+      var u={};
+      Object.keys(targets).forEach(function(id){ u['tasks/'+fbTaskKey(id)+'/col']=targets[id]; });
+      fbUpdate(u);
       toast('Перемещено задач: '+moved);
     } else {
       toast('Для выбранных задач нет такого статуса на их досках',null,'warn');
@@ -540,15 +722,23 @@ var resetDemo=function(){
   };
   var massDelete=function(){
     if(!confirm('Удалить '+selectedIds.length+' задач?')) return;
-    setTasks(function(ts){return ts.filter(function(x){return !selectedIds.includes(x.id);});});
-    toast('Удалено задач: '+selectedIds.length);
+    var ids=selectedIds.slice();
+    setTasks(function(ts){return ts.filter(function(x){return !ids.includes(x.id);});});
+    var u={};
+    ids.forEach(function(id){ u['tasks/'+fbTaskKey(id)]=null; });
+    fbUpdate(u);
+    toast('Удалено задач: '+ids.length);
     clearSelection();
   };
   var massPin=function(){
+    var ids=selectedIds.slice();
     setTasks(function(ts){
-      return ts.map(function(x){return selectedIds.includes(x.id)?Object.assign({},x,{pinned:true}):x;});
+      return ts.map(function(x){return ids.includes(x.id)?Object.assign({},x,{pinned:true}):x;});
     });
-    toast('Закреплено: '+selectedIds.length);
+    var u={};
+    ids.forEach(function(id){ u['tasks/'+fbTaskKey(id)+'/pinned']=true; });
+    fbUpdate(u);
+    toast('Закреплено: '+ids.length);
     clearSelection();
   };
 
@@ -586,7 +776,7 @@ var resetDemo=function(){
   },[btVisible,sortFn]);
   var runningTask=tasks.find(function(t){return t.time&&t.time.run;});
 
-var VIEW_H={board:'Основная доска',photo:'Доска · Фото',video:'Доска · Видео',mine:'Мои задачи',
+  var VIEW_H={board:'Основная доска',photo:'Доска · Фото',video:'Доска · Видео',mine:'Мои задачи',
     fav:'Избранное',cal:'Календарь дедлайнов',stats:'Аналитика',files:'Файлы команды',
     feed:'История изменений',admin:'Админ-панель'};
 
@@ -601,7 +791,7 @@ var VIEW_H={board:'Основная доска',photo:'Доска · Фото',v
   };
 
   /* ===== РЕНДЕР ===== */
-return el(Ctx.Provider,{value:ctx},
+  return el(Ctx.Provider,{value:ctx},
     el('div',{className:'app'+(sideOpen?'':' side-closed')},
       el('div',{className:'side-back',onClick:function(){setSideOpen(false);}}),
       el('aside',{className:'side'},
@@ -657,7 +847,7 @@ return el(Ctx.Provider,{value:ctx},
               el('span',{className:'cnt'},tasks.filter(function(t){return t.who===k&&!isDone(t);}).length));
           })
         ),
-fbEnabled&&el('div',{className:'sync-badge'},'☁️ Синхронизация: Firebase'),
+        fbEnabled&&el('div',{className:'sync-badge'},'☁️ Синхронизация: Firebase'),
         el('div',{className:'scratch'},
           el('h5',null,el(Icon,{d:IC.note,size:12}),'Заметки'),
           el('textarea',{placeholder:'Быстрые мысли, идеи, список дел…',value:scratch,
@@ -669,7 +859,7 @@ fbEnabled&&el('div',{className:'sync-badge'},'☁️ Синхронизация:
           el('b',null,'T'),' тема · ',el('b',null,'1–9'),' разделы')
       ),
       el('main',{className:'main'},
-      el('header',{className:'topbar'},
+        el('header',{className:'topbar'},
           el('div',{className:'top-left'},
             el('button',{className:'burger',title:sideOpen?'Скрыть меню':'Открыть меню',
               onClick:function(){setSideOpen(function(o){return !o;});}},
@@ -773,7 +963,7 @@ fbEnabled&&el('div',{className:'sync-badge'},'☁️ Синхронизация:
             el('button',{onClick:function(){setDueF('all');}},el(Icon,{d:IC.x,size:10,sw:2.6}))),
           el('button',{className:'achip clear',onClick:resetF},'Сбросить всё')
         ),
-       isBoardLike&&el(React.Fragment,null,
+        isBoardLike&&el(React.Fragment,null,
           el('div',{className:'ctrl'},
             el('div',{className:'vseg'},
               el('button',{className:mode==='board'?'on':'',onClick:function(){setMode('board');}},el(Icon,{d:IC.kanban,size:13}),'Доска'),
@@ -885,15 +1075,16 @@ fbEnabled&&el('div',{className:'sync-badge'},'☁️ Синхронизация:
           onEdit:function(t){openModal({mode:'edit',t:t});},
           onNew:function(d){openModal({mode:'new',board:'main',due:d});}}),
         view==='stats'&&el(StatsView,{tasks:tasks}),
-view==='files'&&el(FilesView,{tasks:tasks,
+        view==='files'&&el(FilesView,{tasks:tasks,
           onOpenTask:function(t){openModal({mode:'edit',t:t});},toast:toast}),
-        view==='feed'&&el(FeedView,{log:log,onClear:function(){setLog([]);toast('История очищена');}}),
+        view==='feed'&&el(FeedView,{log:log,onClear:function(){setLog([]);fbUpdate({log:null});toast('История очищена');}}),
         view==='admin'&&((members[me]||{}).role==='admin'
           ? el(AdminView,{tasks:tasks,setTasks:setTasks,channels:channels,setChannels:setChannels,
               members:members,setMembers:setMembers,me:me,setMe:setMe,
               projects:projects,setProjects:setProjects,taskTypes:taskTypes,setTaskTypes:setTaskTypes,
               setChF:setChF,setWhoF:setWhoF,logEv:logEv,toast:toast,resetDemo:resetDemo,
-              authUser:authUser,onSignOut:onSignOut})
+              authUser:authUser,onSignOut:onSignOut,
+              fbUpdate:fbUpdate,fbReplaceAll:fbReplaceAll,fbTaskKey:fbTaskKey})
           : el(LockScreen,{authUser:authUser,onSignOut:onSignOut}))
       ),
       modal&&el(TaskModal,{key:modal.k,
@@ -907,7 +1098,7 @@ view==='files'&&el(FilesView,{tasks:tasks,
         onClose:function(){setShowCardSettings(false);}}),
       cmdOpen&&el(CommandPalette,{tasks:tasks,channels:channels,projects:projects,
         onSelect:handleCmdSelect,onClose:function(){setCmdOpen(false);}}),
-   quickDD&&el(QuickDropdown,{target:quickDD.target,options:quickOptions,
+      quickDD&&el(QuickDropdown,{target:quickDD.target,options:quickOptions,
         currentValue:(tasks.find(function(t){return t.id===quickDD.taskId;})||{})[{channel:'ch',assignee:'who',priority:'pr',project:'project',repeat:'repeat'}[quickDD.field]||quickDD.field],
         onSelect:applyQuick,onClose:function(){setQuickDD(null);}}),
       el('div',{className:'toasts'},
