@@ -155,7 +155,7 @@ var normTask = function(t, keepRunning){
 var dueInfo = function(t) {
   if(isDone(t)) return {cls:'', txt:'✓ '+fmt(pdate(t.due))};
   var dl = daysLeft(t.due);
-  if(dl<0) return {cls:'bad', txt:'просрочено '+(-dl)+' д'};
+  if(dl<0) return {cls:'bad', txt:'проср. '+(-dl)+' д'};
   if(dl===0)return {cls:'warn', txt:'сегодня'};
   if(dl===1)return {cls:'warn', txt:'завтра'};
   return {cls: dl<=2?'warn':'', txt: fmt(pdate(t.due))};
