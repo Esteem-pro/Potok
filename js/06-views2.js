@@ -1,5 +1,5 @@
 // js/06-views2.js
-// Календарь, Аналитика, Файлы, Шаблоны, Админ-панель
+// Календарь, Аналитика, Файлы, Админ-панель
 
 var el = React.createElement;
 
@@ -18,7 +18,7 @@ function CalendarView(props){
   var cells=[];
   for(var i=0;i<rows*7;i++){var dd=new Date(start);dd.setDate(start.getDate()+i);cells.push(dd);}
   var byDay=function(d){return tasks.filter(function(t){return t.due===iso(d);});};
- var monthN=tasks.filter(function(t){var d=pdate(t.due);return d.getMonth()===cur.m&&d.getFullYear()===cur.y;}).length;
+  var monthN=tasks.filter(function(t){var d=pdate(t.due);return d.getMonth()===cur.m&&d.getFullYear()===cur.y;}).length;
   var pluralDeadline=function(n){
     var m10=n%10, m100=n%100;
     if(m10===1&&m100!==11) return 'дедлайн';
@@ -279,7 +279,9 @@ function AdminView(props){
       members=props.members,setMembers=props.setMembers,me=props.me,setMe=props.setMe,
       projects=props.projects,setProjects=props.setProjects,
       taskTypes=props.taskTypes,setTaskTypes=props.setTaskTypes,
-      setChF=props.setChF,setWhoF=props.setWhoF,logEv=props.logEv,toast=props.toast,resetDemo=props.resetDemo;
+      setChF=props.setChF,setWhoF=props.setWhoF,logEv=props.logEv,toast=props.toast,resetDemo=props.resetDemo,
+      fbUpdate=props.fbUpdate||function(){},fbReplaceAll=props.fbReplaceAll||function(){},
+      fbTaskKey=props.fbTaskKey||function(id){return 't_'+String(id);};
 
   var sM=useState(''),newM=sM[0],setNewM=sM[1];
   var sC=useState(''),newCh=sC[0],setNewCh=sC[1];
@@ -301,32 +303,40 @@ function AdminView(props){
     var ini=parts.map(function(w){return w[0];}).slice(0,2).join('').toUpperCase();
     var short=parts.length>1?parts[0]+' '+parts[1][0]+'.':name;
     var c=PALETTE[Object.keys(members).length%PALETTE.length];
-    setMembers(function(m){var o=Object.assign({},m);o[id]={name:name,short:short,ini:ini,c:c,role:'member'};return o;});
+    var mem={name:name,short:short,ini:ini,c:c,role:'member'};
+    setMembers(function(m){var o=Object.assign({},m);o[id]=mem;return o;});
+    var u={}; u['members/'+id]=mem; fbUpdate(u);
     setNewM(''); logEv('admin','Админ: добавлен сотрудник '+name); toast('Сотрудник добавлен: '+name);
   };
-var setRole=function(k,role){
+  var setRole=function(k,role){
     var admins=Object.values(members).filter(function(m){return m.role==='admin';}).length;
     if(members[k].role==='admin'&&role!=='admin'&&admins<=1){
       toast('Должен остаться хотя бы один администратор',null,'warn');
       return;
     }
     setMembers(function(mm){var o=Object.assign({},mm);o[k]=Object.assign({},mm[k],{role:role});return o;});
+    var u={}; u['members/'+k+'/role']=role; fbUpdate(u);
     logEv('admin','Админ: '+members[k].name+' теперь '+(role==='admin'?'администратор':'участник'));
     toast(role==='admin'?'Права администратора выданы':'Права понижены до участника');
   };
   var doDelMember=function(k,target){
     var nm=members[k].name;
+    var u={}; u['members/'+k]=null;
+    tasks.forEach(function(t){
+      if(t.who===k) u['tasks/'+fbTaskKey(t.id)+(target?'/who':'')]=target||null;
+    });
     setTasks(function(ts){
       return target?ts.map(function(t){return t.who===k?Object.assign({},t,{who:target}):t;})
                    :ts.filter(function(t){return t.who!==k;});
     });
     setMembers(function(mm){var o=Object.assign({},mm);delete o[k];return o;});
+    fbUpdate(u);
     setWhoF(function(a){return a.filter(function(x){return x!==k;});});
     if(me===k){setMe(target||Object.keys(members).find(function(x){return x!==k;}));}
     logEv('admin','Админ: удалён сотрудник '+nm+(target?' — задачи переданы':''));
     toast('Сотрудник удалён');
   };
-var askDelMember=function(k){
+  var askDelMember=function(k){
     if(Object.keys(members).length<=1){toast('Нельзя удалить последнего сотрудника');return;}
     var admins=Object.values(members).filter(function(m){return m.role==='admin';}).length;
     if(members[k].role==='admin'&&admins<=1){
@@ -342,16 +352,23 @@ var askDelMember=function(k){
   var addChannel=function(){
     var label=newCh.trim(); if(!label){toast('Введите название команды');return;}
     var id='c'+Date.now().toString(36);
-    setChannels(function(cs){var o=Object.assign({},cs);o[id]={label:label,c:chColor};return o;});
+    var chObj={label:label,c:chColor};
+    setChannels(function(cs){var o=Object.assign({},cs);o[id]=chObj;return o;});
+    var u={}; u['channels/'+id]=chObj; fbUpdate(u);
     setNewCh(''); logEv('admin','Админ: добавлена команда «'+label+'»'); toast('Канал добавлен: '+label);
   };
   var doDelChannel=function(k,target){
     var label=channels[k].label;
+    var u={}; u['channels/'+k]=null;
+    tasks.forEach(function(t){
+      if(t.ch===k) u['tasks/'+fbTaskKey(t.id)+(target?'/ch':'')]=target||null;
+    });
     setTasks(function(ts){
       return target?ts.map(function(t){return t.ch===k?Object.assign({},t,{ch:target}):t;})
                    :ts.filter(function(t){return t.ch!==k;});
     });
     setChannels(function(cs){var o=Object.assign({},cs);delete o[k];return o;});
+    fbUpdate(u);
     setChF(function(a){return a.filter(function(x){return x!==k;});});
     logEv('admin','Админ: удалён канал «'+label+'»'); toast('Команда удалена');
   };
@@ -367,34 +384,52 @@ var askDelMember=function(k){
   var addProject=function(){
     var name=newPr.trim(); if(!name){toast('Введите название проекта');return;}
     var id='pr'+Date.now().toString(36);
-    setProjects(function(ps){var o=Object.assign({},ps);o[id]={name:name,c:prColor,goal:'',archived:false};return o;});
+    var prObj={name:name,c:prColor,goal:'',archived:false};
+    setProjects(function(ps){var o=Object.assign({},ps);o[id]=prObj;return o;});
+    var u={}; u['projects/'+id]=prObj; fbUpdate(u);
     setNewPr(''); logEv('admin','Админ: создан проект «'+name+'»'); toast('Проект создан: '+name);
   };
   var delProject=function(k){
     var n=tasks.filter(function(t){return t.project===k;}).length;
     var name=projects[k].name;
+    var u={}; u['projects/'+k]=null;
+    tasks.forEach(function(t){
+      if(t.project===k) u['tasks/'+fbTaskKey(t.id)+'/project']=null;
+    });
     setTasks(function(ts){return ts.map(function(t){return t.project===k?Object.assign({},t,{project:null}):t;});});
     setProjects(function(ps){var o=Object.assign({},ps);delete o[k];return o;});
+    fbUpdate(u);
     logEv('admin','Админ: удалён проект «'+name+'»');
     toast('Проект удалён'+(n?', задачи отвязаны':''));
   };
   var toggleArchive=function(k){
-    setProjects(function(ps){var o=Object.assign({},ps);o[k]=Object.assign({},ps[k],{archived:!ps[k].archived});return o;});
+    var nextArch=!projects[k].archived;
+    setProjects(function(ps){var o=Object.assign({},ps);o[k]=Object.assign({},ps[k],{archived:nextArch});return o;});
+    var u={}; u['projects/'+k+'/archived']=nextArch; fbUpdate(u);
     toast(projects[k].archived?'Проект возвращён в активные':'Проект архивирован');
   };
   var addTaskType=function(){
     var label=newTT.trim(); if(!label){toast('Введите название типа');return;}
     var id='tt'+Date.now().toString(36);
-    setTaskTypes(function(tt){var o=Object.assign({},tt);o[id]={label:label,c:ttColor};return o;});
+    var ttObj={label:label,c:ttColor};
+    setTaskTypes(function(tt){var o=Object.assign({},tt);o[id]=ttObj;return o;});
+    var u={}; u['taskTypes/'+id]=ttObj; fbUpdate(u);
     setNewTT(''); logEv('admin','Админ: создан тип задачи «'+label+'»'); toast('Тип создан: '+label);
   };
   var delTaskType=function(k){
     var label=taskTypes[k].label;
+    var u={}; u['taskTypes/'+k]=null;
+    tasks.forEach(function(t){
+      if((t.types||[]).includes(k)){
+        u['tasks/'+fbTaskKey(t.id)+'/types']=(t.types||[]).filter(function(x){return x!==k;});
+      }
+    });
     setTasks(function(ts){return ts.map(function(t){return Object.assign({},t,{types:(t.types||[]).filter(function(x){return x!==k;})});});});
     setTaskTypes(function(tt){var o=Object.assign({},tt);delete o[k];return o;});
+    fbUpdate(u);
     logEv('admin','Админ: удалён тип задачи «'+label+'»'); toast('Тип «'+label+'» удалён');
   };
-var doExport=function(){
+  var doExport=function(){
     var data=JSON.stringify({v:3,tasks:tasks,channels:channels,members:members,me:me,
       projects:projects,taskTypes:taskTypes},null,2);
     var blob=new Blob([data],{type:'application/json'});
@@ -414,11 +449,17 @@ var doExport=function(){
       try{
         var p=JSON.parse(reader.result);
         if(!p||!Array.isArray(p.tasks)) throw new Error('bad');
-        setTasks(p.tasks.map(normTask));
+        var impTasks=p.tasks.map(normTask);
+        setTasks(impTasks);
+        var nextCh=(p.channels&&Object.keys(p.channels).length)?p.channels:channels;
+        var nextMem=(p.members&&Object.keys(p.members).length)?p.members:members;
+        var nextPr=p.projects||projects;
+        var nextTT=p.taskTypes||taskTypes;
         if(p.channels&&Object.keys(p.channels).length) setChannels(p.channels);
         if(p.members&&Object.keys(p.members).length) setMembers(p.members);
         if(p.projects) setProjects(p.projects);
-       if(p.taskTypes) setTaskTypes(p.taskTypes);
+        if(p.taskTypes) setTaskTypes(p.taskTypes);
+        fbReplaceAll({tasks:impTasks,channels:nextCh,members:nextMem,projects:nextPr,taskTypes:nextTT});
         toast('Данные импортированы');
       }catch(err){toast('Не удалось импортировать файл');}
     };
@@ -427,7 +468,7 @@ var doExport=function(){
   var doConfirm=function(){
     if(confirm.kind==='member') doDelMember(confirm.id,confirm.candidates?confirm.target:null);
     if(confirm.kind==='channel') doDelChannel(confirm.id,confirm.candidates?confirm.target:null);
-    if(confirm.kind==='clear'){setTasks([]);logEv('admin','Админ: очищены все задачи');toast('Все задачи удалены');}
+    if(confirm.kind==='clear'){setTasks([]);fbUpdate({tasks:null});logEv('admin','Админ: очищены все задачи');toast('Все задачи удалены');}
     setConfirm(null);
   };
 
