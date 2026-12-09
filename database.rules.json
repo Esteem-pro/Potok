@@ -1,0 +1,173 @@
+{
+  "rules": {
+    "potok": {
+      ".read": "auth != null",
+      ".write": false
+    },
+    "potok_v2": {
+      ".read": "auth != null",
+      ".write": "auth != null && !data.exists() && newData.child('meta/schemaVersion').isNumber() && newData.child('meta/schemaVersion').val() === 2",
+
+      "admins": {
+        ".read": "auth != null",
+        ".write": "auth != null && (auth.token.admin === true || root.child('potok_v2/admins/' + auth.uid).val() === true)",
+        "$uid": {
+          ".validate": "newData.isBoolean()"
+        }
+      },
+
+      "meta": {
+        "schemaVersion": {
+          ".write": "auth != null && root.child('potok_v2/meta/maintenance/active').val() === true && (auth.token.admin === true || root.child('potok_v2/admins/' + auth.uid).val() === true || root.child('potok_v2/members/' + auth.uid + '/role').val() === 'admin' || !root.child('potok_v2/admins').exists())",
+          ".validate": "newData.isNumber() && newData.val() === 2"
+        },
+        "initializedAt": {
+          ".validate": "newData.isNumber()"
+        },
+        "migratedFromLegacyAt": {
+          ".validate": "newData.isNumber()"
+        },
+        "lastImportAt": {
+          ".write": "auth != null && root.child('potok_v2/meta/maintenance/active').val() === true && (auth.token.admin === true || root.child('potok_v2/admins/' + auth.uid).val() === true || root.child('potok_v2/members/' + auth.uid + '/role').val() === 'admin' || !root.child('potok_v2/admins').exists())",
+          ".validate": "newData.isNumber()"
+        },
+        "maintenance": {
+          ".write": "auth != null && (auth.token.admin === true || root.child('potok_v2/admins/' + auth.uid).val() === true || root.child('potok_v2/members/' + auth.uid + '/role').val() === 'admin' || !root.child('potok_v2/admins').exists())",
+          ".validate": "newData.hasChildren(['active']) && newData.child('active').isBoolean() && (!newData.child('by').exists() || newData.child('by').isString()) && (!newData.child('byName').exists() || newData.child('byName').isString()) && (!newData.child('at').exists() || newData.child('at').isNumber())"
+        },
+        "$other": {
+          ".validate": false
+        }
+      },
+
+      "tasks": {
+        ".write": "auth != null && root.child('potok_v2/meta/maintenance/active').val() === true && (auth.token.admin === true || root.child('potok_v2/admins/' + auth.uid).val() === true || root.child('potok_v2/members/' + auth.uid + '/role').val() === 'admin' || !root.child('potok_v2/admins').exists())",
+        "$taskKey": {
+          ".write": "auth != null && $taskKey.beginsWith('t_') && root.child('potok_v2/meta/maintenance/active').val() !== true",
+          ".validate": "$taskKey.beginsWith('t_') && newData.hasChildren(['id', 'board', 'col', 'title', 'pr', 'due', 'repeat'])",
+
+          "id": {
+            ".validate": "newData.isNumber() || newData.isString()"
+          },
+          "board": {
+            ".validate": "newData.isString() && (newData.val() === 'main' || newData.val() === 'photo' || newData.val() === 'video')"
+          },
+          "col": {
+            ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 40"
+          },
+          "prevCol": {
+            ".validate": "newData.isString() && newData.val().length <= 40"
+          },
+          "title": {
+            ".validate": "newData.isString() && newData.val().length <= 500"
+          },
+          "desc": {
+            ".validate": "newData.isString() && newData.val().length <= 10000"
+          },
+          "ch": {
+            ".validate": "newData.isString() && newData.val().length <= 64"
+          },
+          "who": {
+            ".validate": "newData.isString() && newData.val().length <= 64"
+          },
+          "pr": {
+            ".validate": "newData.isString() && (newData.val() === 'high' || newData.val() === 'mid' || newData.val() === 'low')"
+          },
+          "due": {
+            ".validate": "newData.isString() && newData.val().matches(/^\\d{4}-\\d{2}-\\d{2}$/)"
+          },
+          "repeat": {
+            ".validate": "newData.isString() && (newData.val() === 'none' || newData.val() === 'daily' || newData.val() === 'weekly' || newData.val() === 'biweekly' || newData.val() === 'monthly')"
+          },
+          "project": {
+            ".validate": "newData.isString() && newData.val().length <= 64"
+          },
+          "pinned": {
+            ".validate": "newData.isBoolean()"
+          },
+          "fav": {
+            ".validate": "newData.isBoolean()"
+          },
+          "createdAt": {
+            ".validate": "newData.isNumber()"
+          },
+          "updatedAt": {
+            ".validate": "newData.isNumber()"
+          },
+          "time": {
+            ".validate": "newData.hasChildren(['s']) && newData.child('s').isNumber() && (!newData.child('run').exists() || newData.child('run').isNumber()) && (!newData.child('who').exists() || newData.child('who').isString())"
+          },
+          "subtasks": {
+            "$subId": {
+              ".validate": "newData.hasChildren(['id', 't', 'done']) && newData.child('id').isString() && newData.child('t').isString() && newData.child('t').val().length <= 500 && newData.child('done').isBoolean() && (!newData.child('order').exists() || newData.child('order').isNumber()) && (!newData.child('createdAt').exists() || newData.child('createdAt').isNumber())"
+            }
+          },
+          "comments": {
+            "$comId": {
+              ".validate": "newData.hasChildren(['id', 'who', 'ts', 'text']) && newData.child('id').isString() && newData.child('who').isString() && newData.child('ts').isNumber() && newData.child('text').isString() && newData.child('text').val().length > 0 && newData.child('text').val().length <= 5000"
+            }
+          },
+          "attachments": {
+            "$attId": {
+              ".validate": "newData.hasChildren(['id', 'name', 'ts']) && newData.child('id').isString() && newData.child('name').isString() && newData.child('name').val().length <= 300 && newData.child('ts').isNumber() && (!newData.child('provider').exists() || newData.child('provider').isString()) && (!newData.child('thumb').exists() || newData.child('thumb').isString()) && (!newData.child('full').exists() || newData.child('full').isString()) && (!newData.child('link').exists() || newData.child('link').isString())"
+            }
+          },
+          "typesMap": {
+            "$typeId": {
+              ".validate": "newData.isBoolean()"
+            }
+          },
+          "repeatSpawned": {
+            "$dueKey": {
+              ".validate": "(!data.exists() || data.child('nextId').val() === newData.child('nextId').val() || root.child('potok_v2/meta/maintenance/active').val() === true) && newData.hasChildren(['nextId', 'nextDue', 'at']) && (newData.child('nextId').isNumber() || newData.child('nextId').isString()) && newData.child('nextDue').isString() && newData.child('at').isNumber() && (!newData.child('by').exists() || newData.child('by').isString())"
+            }
+          },
+          "$other": {
+            ".validate": false
+          }
+        }
+      },
+
+      "channels": {
+        ".write": "auth != null && root.child('potok_v2/meta/maintenance/active').val() === true && (auth.token.admin === true || root.child('potok_v2/admins/' + auth.uid).val() === true || root.child('potok_v2/members/' + auth.uid + '/role').val() === 'admin' || !root.child('potok_v2/admins').exists())",
+        "$chId": {
+          ".write": "auth != null && root.child('potok_v2/meta/maintenance/active').val() !== true",
+          ".validate": "newData.hasChildren(['label', 'c']) && newData.child('label').isString() && newData.child('label').val().length > 0 && newData.child('label').val().length <= 100 && newData.child('c').isString()"
+        }
+      },
+
+      "members": {
+        ".write": "auth != null && root.child('potok_v2/meta/maintenance/active').val() === true && (auth.token.admin === true || root.child('potok_v2/admins/' + auth.uid).val() === true || root.child('potok_v2/members/' + auth.uid + '/role').val() === 'admin' || !root.child('potok_v2/admins').exists())",
+        "$memId": {
+          ".write": "auth != null && (root.child('potok_v2/meta/maintenance/active').val() !== true || !data.exists())",
+          ".validate": "newData.hasChildren(['name', 'short', 'ini', 'c', 'role']) && newData.child('name').isString() && newData.child('short').isString() && newData.child('ini').isString() && newData.child('c').isString() && (newData.child('role').val() === 'admin' || newData.child('role').val() === 'member')"
+        }
+      },
+
+      "projects": {
+        ".write": "auth != null && root.child('potok_v2/meta/maintenance/active').val() === true && (auth.token.admin === true || root.child('potok_v2/admins/' + auth.uid).val() === true || root.child('potok_v2/members/' + auth.uid + '/role').val() === 'admin' || !root.child('potok_v2/admins').exists())",
+        "$prId": {
+          ".write": "auth != null && root.child('potok_v2/meta/maintenance/active').val() !== true",
+          ".validate": "newData.hasChildren(['name', 'c']) && newData.child('name').isString() && newData.child('name').val().length > 0 && newData.child('name').val().length <= 150 && newData.child('c').isString() && (!newData.child('archived').exists() || newData.child('archived').isBoolean()) && (!newData.child('goal').exists() || newData.child('goal').isString())"
+        }
+      },
+
+      "taskTypes": {
+        ".write": "auth != null && root.child('potok_v2/meta/maintenance/active').val() === true && (auth.token.admin === true || root.child('potok_v2/admins/' + auth.uid).val() === true || root.child('potok_v2/members/' + auth.uid + '/role').val() === 'admin' || !root.child('potok_v2/admins').exists())",
+        "$ttId": {
+          ".write": "auth != null && root.child('potok_v2/meta/maintenance/active').val() !== true",
+          ".validate": "newData.hasChildren(['label', 'c']) && newData.child('label').isString() && newData.child('label').val().length > 0 && newData.child('label').val().length <= 100 && newData.child('c').isString()"
+        }
+      },
+
+      "log": {
+        ".indexOn": ["ts"],
+        ".write": "auth != null && !newData.exists() && root.child('potok_v2/meta/maintenance/active').val() !== true",
+        "$logId": {
+          ".write": "auth != null && !data.exists()",
+          ".validate": "newData.hasChildren(['id', 'ts', 'type', 'text']) && newData.child('id').isString() && newData.child('ts').isNumber() && newData.child('type').isString() && newData.child('text').isString() && newData.child('text').val().length <= 1000"
+        }
+      }
+    }
+  }
+}
