@@ -1,5 +1,5 @@
 // js/04-components.js
-// Компоненты
+// Компоненты (с атомарными операциями по ID для коллекций задачи)
 
 var useState = React.useState;
 var useEffect = React.useEffect;
@@ -113,12 +113,13 @@ function TimerChip(props){
     React.createElement('span',null,fmtDur(s))
   );
 }
+
 /* ================= INLINE-РЕДАКТОРЫ ================= */
 function Popover(props){
   var target=props.target, onClose=props.onClose, width=props.width||260;
   var ref=useRef(null);
   var st=useState(null), pos=st[0], setPos=st[1];
-useEffect(function(){
+  useEffect(function(){
     var h=function(e){
       if(ref.current&&!ref.current.contains(e.target)&&target&&!target.contains(e.target)) onClose();
     };
@@ -212,9 +213,14 @@ function InlineDate(props){
 }
 
 function InlineTypes(props){
-  var ctx=useCtx(); var taskTypes=ctx.taskTypes;
+  var ctx=useCtx();
+  var taskTypes=ctx.taskTypes, taskOps=ctx.taskOps;
   var t=props.t, onPatch=props.onPatch, onClose=props.onClose, target=props.target;
   var toggle=function(tid){
+    if(taskOps && taskOps.toggleType){
+      taskOps.toggleType(t.id, tid);
+      return;
+    }
     var types=(t.types||[]).slice();
     var i=types.indexOf(tid);
     if(i>=0) types.splice(i,1); else types.push(tid);
@@ -233,26 +239,43 @@ function InlineTypes(props){
 }
 
 function InlineSubs(props){
+  var ctx=useCtx();
+  var taskOps=ctx.taskOps;
   var t=props.t, onPatch=props.onPatch, onClose=props.onClose, target=props.target;
   var s=useState(''), val=s[0], setVal=s[1];
-  var toggle=function(i){
-    onPatch(t.id,{sub:t.sub.map(function(x,j){return j===i?Object.assign({},x,{done:!x.done}):x;})});
+  var subs=t.sub||[];
+
+  var toggle=function(subItem){
+    if(taskOps && taskOps.toggleSub){
+      taskOps.toggleSub(t.id, subItem.id);
+      return;
+    }
+    onPatch(t.id,{sub:subs.map(function(x){return x.id===subItem.id?Object.assign({},x,{done:!x.done}):x;})});
   };
-  var remove=function(i){
-    onPatch(t.id,{sub:t.sub.filter(function(_,j){return j!==i;})});
+  var remove=function(subItem){
+    if(taskOps && taskOps.removeSub){
+      taskOps.removeSub(t.id, subItem.id);
+      return;
+    }
+    onPatch(t.id,{sub:subs.filter(function(x){return x.id!==subItem.id;})});
   };
   var add=function(){
-    if(!val.trim())return;
-    onPatch(t.id,{sub:t.sub.concat([{t:val.trim(),done:false}])});
+    var txt=val.trim();
+    if(!txt) return;
+    if(taskOps && taskOps.addSub){
+      taskOps.addSub(t.id, txt);
+    } else {
+      onPatch(t.id,{sub:subs.concat([{id:newSubId(),t:txt,done:false,order:subs.length,createdAt:Date.now()}])});
+    }
     setVal('');
   };
   return React.createElement(Popover,{target:target,onClose:onClose,width:268},
-    t.sub.length===0&&React.createElement('div',{style:{padding:'6px 8px',color:'var(--mut)',fontSize:12}},'Пока нет пунктов'),
-    t.sub.map(function(s2,i){
-      return React.createElement('div',{key:i,className:'ck'+(s2.done?' done':''),style:{padding:'4px 6px'}},
-        React.createElement('input',{type:'checkbox',checked:s2.done,onChange:function(){toggle(i);}}),
-        React.createElement('span',{onClick:function(){toggle(i);},style:{cursor:'pointer'}},s2.t),
-        React.createElement('button',{type:'button',className:'rm',title:'Удалить пункт',onClick:function(){remove(i);}},
+    subs.length===0&&React.createElement('div',{style:{padding:'6px 8px',color:'var(--mut)',fontSize:12}},'Пока нет пунктов'),
+    subs.map(function(s2,i){
+      return React.createElement('div',{key:s2.id||i,className:'ck'+(s2.done?' done':''),style:{padding:'4px 6px'}},
+        React.createElement('input',{type:'checkbox',checked:!!s2.done,onChange:function(){toggle(s2);}}),
+        React.createElement('span',{onClick:function(){toggle(s2);},style:{cursor:'pointer'}},s2.t),
+        React.createElement('button',{type:'button',className:'rm',title:'Удалить пункт',onClick:function(){remove(s2);}},
           React.createElement(Icon,{d:IC.x,size:11})));
     }),
     React.createElement('div',{className:'ckadd',style:{marginTop:6}},
@@ -263,30 +286,42 @@ function InlineSubs(props){
 }
 
 function InlineComs(props){
-  var ctx=useCtx(); var members=ctx.members, me=ctx.me;
+  var ctx=useCtx();
+  var members=ctx.members, me=ctx.me, taskOps=ctx.taskOps;
   var t=props.t, onPatch=props.onPatch, onClose=props.onClose, target=props.target;
   var s=useState(''), val=s[0], setVal=s[1];
   var isAdmin=(members[me]||{}).role==='admin';
+  var coms=t.coms||[];
+
   var add=function(){
-    if(!val.trim())return;
-    onPatch(t.id,{coms:t.coms.concat([{who:me,ts:Date.now(),text:val.trim()}])});
+    var txt=val.trim();
+    if(!txt) return;
+    if(taskOps && taskOps.addCom){
+      taskOps.addCom(t.id, txt);
+    } else {
+      onPatch(t.id,{coms:coms.concat([{id:newComId(),who:me,ts:Date.now(),text:txt}])});
+    }
     setVal('');
   };
-  var del=function(idx){
-    onPatch(t.id,{coms:t.coms.filter(function(_,j){return j!==idx;})});
+  var del=function(comItem){
+    if(taskOps && taskOps.delCom){
+      taskOps.delCom(t.id, comItem.id);
+      return;
+    }
+    onPatch(t.id,{coms:coms.filter(function(x){return x.id!==comItem.id;})});
   };
   return React.createElement(Popover,{target:target,onClose:onClose,width:296},
     React.createElement('div',{style:{maxHeight:210,overflow:'auto'}},
-      t.coms.length===0&&React.createElement('div',{style:{padding:'6px 8px',color:'var(--mut)',fontSize:12}},'Пока тихо — напишите первым'),
-      t.coms.map(function(c,i){
+      coms.length===0&&React.createElement('div',{style:{padding:'6px 8px',color:'var(--mut)',fontSize:12}},'Пока тихо — напишите первым'),
+      coms.map(function(c,i){
         var canDel=isAdmin||c.who===me;
-        return React.createElement('div',{key:i,className:'cmt',style:{marginBottom:6}},
+        return React.createElement('div',{key:c.id||i,className:'cmt',style:{marginBottom:6}},
           React.createElement(Avatar,{id:c.who,size:20}),
           React.createElement('div',{className:'b'},
             React.createElement('div',{className:'cmt-h'},
               React.createElement('small',null,(members[c.who]||{short:'—'}).short+(c.who===me?' · вы':'')+' · '+fmtT(c.ts)),
               canDel&&React.createElement('button',{type:'button',className:'cmt-del',title:'Удалить комментарий',
-                onClick:function(){del(i);}},
+                onClick:function(){del(c);}},
                 React.createElement(Icon,{d:IC.trash,size:11}))
             ),
             React.createElement('p',null,c.text)));
@@ -299,6 +334,7 @@ function InlineComs(props){
       React.createElement('button',{type:'button',className:'csend',onClick:add},React.createElement(Icon,{d:IC.up,size:14,sw:2})))
   );
 }
+
 // Строка задачи (для списка)
 function TaskRow(props){
   var ctx=useCtx();
@@ -309,7 +345,7 @@ function TaskRow(props){
   var m = members[t.who] || {short:'—'};
   var bd = BOARDS[t.board||'main'];
   var due = dueInfo(t);
-  var sd = t.sub.filter(function(s){return s.done;}).length;
+  var sd = (t.sub||[]).filter(function(s){return s.done;}).length;
   var cm = colMeta(t);
   var pr = projects[t.project];
   var done = isDone(t);
@@ -351,7 +387,7 @@ function TaskRow(props){
       cardFields.due&&React.createElement('span',{className:'due '+due.cls},due.txt)
     ),
     React.createElement('div',{className:'lprog'},
-      cardFields.subtasks&&t.sub.length>0&&React.createElement(React.Fragment,null,
+      cardFields.subtasks&&(t.sub||[]).length>0&&React.createElement(React.Fragment,null,
         React.createElement('div',{className:'track',style:{maxWidth:52}},
           React.createElement('i',{style:{width:(sd/t.sub.length*100)+'%',background:ch.c}})
         ),
@@ -382,7 +418,7 @@ function TaskRow(props){
 function TaskCard(props){
   var ctx=useCtx();
   var channels=ctx.channels, members=ctx.members, projects=ctx.projects, taskTypes=ctx.taskTypes,
-      now=ctx.now, toggleTimer=ctx.toggleTimer, toggleDone=ctx.toggleDone;
+      now=ctx.now, toggleTimer=ctx.toggleTimer, toggleDone=ctx.toggleDone, taskOps=ctx.taskOps;
   var t=props.t, onEdit=props.onEdit, onPin=props.onPin, onFav=props.onFav,
       onFieldClick=props.onFieldClick, cardFields=props.cardFields,
       selected=props.selected, onToggleSelect=props.onToggleSelect, onShiftClick=props.onShiftClick,
@@ -391,9 +427,11 @@ function TaskCard(props){
   var ch = channels[t.ch] || {label:'—',c:'#98A29B'};
   var pr = PR[t.pr];
   var due = dueInfo(t);
-  var sd = t.sub.filter(function(s){return s.done;}).length;
+  var subs = t.sub || [];
+  var coms = t.coms || [];
+  var sd = subs.filter(function(s){return s.done;}).length;
   var project = projects[t.project];
-var popSt=useState(null), pop=popSt[0], setPop=popSt[1];
+  var popSt=useState(null), pop=popSt[0], setPop=popSt[1];
   var photoInRef=useRef(null);
   var openPop=function(kind,e){
     e.stopPropagation();
@@ -403,8 +441,13 @@ var popSt=useState(null), pop=popSt[0], setPop=popSt[1];
   var addCardPhotos=function(e){
     var files=e.target.files;
     if(!files||!files.length) return;
-    addPhotos(files, t.attachments||[]).then(function(next){
-      onPatch(t.id,{attachments:next});
+    addPhotos(files, []).then(function(added){
+      if(!added||!added.length) return;
+      if(taskOps && taskOps.addAttachments){
+        taskOps.addAttachments(t.id, added);
+      } else {
+        onPatch(t.id,{attachments:(t.attachments||[]).concat(added)});
+      }
     }).catch(function(){});
     e.target.value='';
   };
@@ -423,7 +466,7 @@ var popSt=useState(null), pop=popSt[0], setPop=popSt[1];
       if(e.shiftKey){e.preventDefault();onShiftClick&&onShiftClick(t.id);return;}
       onEdit(t);
     },
-onDragStart:function(e){
+    onDragStart:function(e){
       var act=document.activeElement;
       if(act&&e.currentTarget.contains(act)&&(act.tagName==='INPUT'||act.tagName==='TEXTAREA')){
         e.preventDefault();return;
@@ -432,7 +475,7 @@ onDragStart:function(e){
       e.dataTransfer.effectAllowed='move';
     }
   },
-cardFields.photos!==false&&React.createElement(PhotoStrip,{t:t}),
+    cardFields.photos!==false&&React.createElement(PhotoStrip,{t:t}),
     React.createElement('div',{className:'card-actions'},
       React.createElement('button',{
         type:'button',
@@ -523,13 +566,13 @@ cardFields.photos!==false&&React.createElement(PhotoStrip,{t:t}),
         REPEAT[t.repeat].short
       )
     ),
-    cardFields.subtasks&&t.sub.length>0&&React.createElement('div',{className:'subbar',
+    cardFields.subtasks&&subs.length>0&&React.createElement('div',{className:'subbar',
       style:{cursor:'pointer'},title:'Изменить чек-лист',
       onClick:function(e){openPop('subs',e);}},
       React.createElement('div',{className:'track'},
-        React.createElement('i',{style:{width:(sd/t.sub.length*100)+'%',background:ch.c,transition:'width .5s'}})
+        React.createElement('i',{style:{width:(sd/subs.length*100)+'%',background:ch.c,transition:'width .5s'}})
       ),
-      React.createElement('span',{className:'subn'},sd+'/'+t.sub.length)
+      React.createElement('span',{className:'subn'},sd+'/'+subs.length)
     ),
     React.createElement('div',{className:'foot'},
       cardFields.assignee&&React.createElement('button',{
@@ -539,14 +582,14 @@ cardFields.photos!==false&&React.createElement(PhotoStrip,{t:t}),
         React.createElement(Avatar,{id:t.who,size:20}),
         React.createElement('span',{className:'who'},(members[t.who]||{short:'—'}).short)
       ),
-      cardFields.comments&&t.coms.length>0&&React.createElement('button',{
+      cardFields.comments&&coms.length>0&&React.createElement('button',{
         type:'button',
         className:'com',
         title:'Комментарии',
         onClick:function(e){openPop('coms',e);}
       },
         React.createElement(Icon,{d:IC.chat,size:11}),
-        t.coms.length
+        coms.length
       ),
       showTimer&&React.createElement(TimerChip,{t:t}),
       React.createElement('div',{className:'foot-r'},
@@ -595,3 +638,5 @@ cardFields.photos!==false&&React.createElement(PhotoStrip,{t:t}),
     pop&&pop.kind==='coms'&&React.createElement(InlineComs,{t:t,target:pop.target,onPatch:onPatch,onClose:function(){setPop(null);}})
   );
 }
+
+console.log('✓ 04-components.js загружен');
