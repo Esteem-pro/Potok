@@ -302,7 +302,8 @@ function InlineComs(props){
 // Строка задачи (для списка)
 function TaskRow(props){
   var ctx=useCtx();
-  var channels=ctx.channels, members=ctx.members, projects=ctx.projects, cardFields=ctx.cardFields;
+  var channels=ctx.channels, members=ctx.members, projects=ctx.projects, cardFields=ctx.cardFields,
+      toggleDone=ctx.toggleDone;
   var t=props.t, onEdit=props.onEdit, onMove=props.onMove;
   var ch = channels[t.ch] || {label:'—',c:'#98A29B'};
   var m = members[t.who] || {short:'—'};
@@ -311,18 +312,24 @@ function TaskRow(props){
   var sd = t.sub.filter(function(s){return s.done;}).length;
   var cm = colMeta(t);
   var pr = projects[t.project];
+  var done = isDone(t);
 
   return React.createElement('div',{
-    className:'lrow'+(isDone(t)?' done':''),
+    className:'lrow'+(done?' done':''),
     onClick:function(){onEdit(t);}
   },
     React.createElement('div',{className:'lmain'},
+      React.createElement('button',{
+        type:'button',
+        className:'done-btn'+(done?' on':''),
+        title:done?'Вернуть в работу':'Отметить выполненной',
+        onClick:function(e){e.stopPropagation();toggleDone&&toggleDone(t.id);}
+      },React.createElement(Icon,{d:IC.check,size:11,sw:2.8})),
       React.createElement('span',{className:'pr',style:{color:PR[t.pr].c},title:'Приоритет: '+PR[t.pr].label},PR[t.pr].arrow),
       React.createElement('div',{style:{minWidth:0,flex:1}},
         React.createElement('span',{className:'lt'},
-          isDone(t)&&React.createElement('span',{className:'donecheck'},'✓ '),
-          cardFields.project&&pr&&React.createElement('span',{className:'bchip',style:{background:cmix(pr.c,18),color:pr.c,marginRight:7}},pr.name),
-          React.createElement('span',{className:'bchip',style:{background:bd.soft,color:bd.text,marginRight:7}},bd.short),
+          cardFields.project&&pr&&React.createElement('span',{className:'bchip',style:{background:cmix(pr.c,15),color:pr.c,marginRight:6}},pr.name),
+          React.createElement('span',{className:'bchip',style:{background:bd.soft,color:bd.text,marginRight:6}},bd.short),
           t.title
         ),
         cardFields.desc&&t.desc&&React.createElement('span',{className:'ld'},t.desc)
@@ -375,7 +382,7 @@ function TaskRow(props){
 function TaskCard(props){
   var ctx=useCtx();
   var channels=ctx.channels, members=ctx.members, projects=ctx.projects, taskTypes=ctx.taskTypes,
-      now=ctx.now, toggleTimer=ctx.toggleTimer;
+      now=ctx.now, toggleTimer=ctx.toggleTimer, toggleDone=ctx.toggleDone;
   var t=props.t, onEdit=props.onEdit, onPin=props.onPin, onFav=props.onFav,
       onFieldClick=props.onFieldClick, cardFields=props.cardFields,
       selected=props.selected, onToggleSelect=props.onToggleSelect, onShiftClick=props.onShiftClick,
@@ -402,7 +409,12 @@ var popSt=useState(null), pop=popSt[0], setPop=popSt[1];
     e.target.value='';
   };
 
-  var className='card'+(t.pinned?' pinned':'')+(t.fav?' fav':'')+(selected?' selected':'');
+  var done=isDone(t);
+  var showTop=(cardFields.project&&project)||cardFields.channel||cardFields.priority;
+  var hasMeta=(cardFields.types&&t.types&&t.types.length>0)||t.repeat!=='none';
+  var timerSec=elapsed(t,now);
+  var showTimer=cardFields.timer&&((t.time&&t.time.run)||timerSec>0);
+  var className='card'+(t.pinned?' pinned':'')+(t.fav?' fav':'')+(selected?' selected':'')+(done?' is-done':'');
 
   return React.createElement('article',{
     className:className,
@@ -420,79 +432,98 @@ onDragStart:function(e){
       e.dataTransfer.effectAllowed='move';
     }
   },
-    cardFields.photos!==false&&React.createElement(PhotoStrip,{t:t}),
-    React.createElement('div',{className:'card-top'},
+cardFields.photos!==false&&React.createElement(PhotoStrip,{t:t}),
+    React.createElement('div',{className:'card-actions'},
+      React.createElement('button',{
+        type:'button',
+        className:selected?'on':'',
+        onClick:function(e){e.stopPropagation();onToggleSelect&&onToggleSelect(t.id);},
+        title:'Выделить'
+      },React.createElement(Icon,{d:IC.check,size:12})),
+      React.createElement('button',{
+        type:'button',
+        className:t.pinned?'pinned-on':'',
+        onClick:function(e){e.stopPropagation();onPin(t.id);},
+        title:t.pinned?'Открепить':'Закрепить'
+      },React.createElement(Icon,{d:t.pinned?IC.pin:IC.pinOutline,size:12})),
+      React.createElement('button',{
+        type:'button',
+        className:t.fav?'fav-on':'',
+        onClick:function(e){e.stopPropagation();onFav(t.id);},
+        title:t.fav?'Убрать из избранного':'В избранное'
+      },React.createElement(Icon,{d:t.fav?IC.starFill:IC.star,size:12}))
+    ),
+    showTop&&React.createElement('div',{className:'card-top'},
       cardFields.project&&project&&React.createElement('button',{
+        type:'button',
         className:'chip',
-        style:{background:cmix(project.c,18),color:project.c},
+        style:{background:cmix(project.c,14),color:project.c},
         onClick:function(e){e.stopPropagation();onFieldClick('project',t.id,e);},
-        title:'Сменить проект'
+        title:'Проект: '+project.name+' (клик — сменить)'
       },
         React.createElement('span',{className:'dot',style:{background:project.c}}),
         React.createElement('span',{className:'lbl'},project.name)
       ),
       cardFields.channel&&React.createElement('button',{
+        type:'button',
         className:'chip',
-        style:{background:cmix(ch.c,15),color:ch.c},
+        style:{background:cmix(ch.c,14),color:ch.c},
         onClick:function(e){e.stopPropagation();onFieldClick('channel',t.id,e);},
-        title:'Сменить команду'
+        title:'Команда: '+ch.label+' (клик — сменить)'
       },
         React.createElement('span',{className:'dot',style:{background:ch.c}}),
         React.createElement('span',{className:'lbl'},ch.label)
       ),
       cardFields.priority&&React.createElement('button',{
-        className:'pr',
-        style:{color:pr.c},
+        type:'button',
+        className:'pr pr-pill',
+        style:{color:pr.c,background:cmix(pr.c,13)},
         onClick:function(e){e.stopPropagation();onFieldClick('priority',t.id,e);},
-        title:'Сменить приоритет'
-      },
-        pr.arrow,
-        React.createElement('small',null,pr.label)
-      ),
-      React.createElement('div',{className:'card-actions'},
-        React.createElement('button',{
-          className:selected?'on':'',
-          onClick:function(e){e.stopPropagation();onToggleSelect&&onToggleSelect(t.id);},
-          title:'Выделить'
-        },React.createElement(Icon,{d:IC.check,size:12})),
-        React.createElement('button',{
-          className:t.pinned?'pinned-on':'',
-          onClick:function(e){e.stopPropagation();onPin(t.id);},
-          title:t.pinned?'Открепить':'Закрепить'
-        },React.createElement(Icon,{d:t.pinned?IC.pin:IC.pinOutline,size:12})),
-        React.createElement('button',{
-          className:t.fav?'fav-on':'',
-          onClick:function(e){e.stopPropagation();onFav(t.id);},
-          title:t.fav?'Убрать из избранного':'В избранное'
-        },React.createElement(Icon,{d:t.fav?IC.starFill:IC.star,size:12}))
+        title:'Приоритет: '+pr.label+' (клик — сменить)'
+      },pr.arrow)
+    ),
+    React.createElement('div',{className:'card-head'},
+      React.createElement('button',{
+        type:'button',
+        className:'done-btn'+(done?' on':''),
+        title:done?'Вернуть в работу':'Отметить выполненной',
+        onClick:function(e){e.stopPropagation();toggleDone&&toggleDone(t.id);}
+      },React.createElement(Icon,{d:IC.check,size:11,sw:2.8})),
+      React.createElement('h4',null,
+        React.createElement(InlineText,{tag:'span',className:'card-title',value:t.title,
+          onSave:function(v){onPatch(t.id,{title:v});}})
       )
     ),
-    React.createElement('h4',{style:{display:'flex',gap:6,alignItems:'baseline',margin:0}},
-      isDone(t)&&React.createElement('span',{className:'donecheck'},'✓ '),
-      React.createElement(InlineText,{tag:'span',value:t.title,style:{flex:1,minWidth:0},
-        onSave:function(v){onPatch(t.id,{title:v});}})
-    ),
-cardFields.desc&&React.createElement(InlineText,{tag:'p',className:'desc',multiline:true,allowEmpty:true,
+    cardFields.desc&&React.createElement(InlineText,{tag:'p',className:'desc',multiline:true,allowEmpty:true,
       value:t.desc||'',placeholder:'Добавить описание…',
       onSave:function(v){onPatch(t.id,{desc:v});}}),
-    cardFields.types&&t.types&&t.types.length>0&&React.createElement('div',{className:'ctypes'},
-      t.types.slice(0,3).map(function(tid){
+    hasMeta&&React.createElement('div',{className:'cmeta'},
+      cardFields.types&&t.types&&t.types.slice(0,3).map(function(tid){
         var tp=taskTypes[tid]; if(!tp) return null;
         return React.createElement('button',{
           key:tid,
+          type:'button',
           className:'ttype',
-          style:{background:tp.c},
+          style:{background:cmix(tp.c,15),color:tp.c},
           onClick:function(e){openPop('types',e);},
           title:'Изменить типы'
         },tp.label);
       }),
-      t.types.length>3&&React.createElement('button',{
+      cardFields.types&&t.types&&t.types.length>3&&React.createElement('button',{
+        type:'button',
         className:'ttype',
-        style:{background:'#98A29B'},
+        style:{background:'var(--soft)',color:'var(--mut)'},
         onClick:function(e){openPop('types',e);}
-      },'+'+(t.types.length-3))
+      },'+'+(t.types.length-3)),
+      t.repeat!=='none'&&React.createElement('button',{
+        type:'button',className:'rchip',title:'Повтор: '+REPEAT[t.repeat].l+' (клик — изменить)',
+        onClick:function(e){e.stopPropagation();onFieldClick('repeat',t.id,e);}
+      },
+        React.createElement(Icon,{d:IC.repeat,size:10,sw:2.2}),
+        REPEAT[t.repeat].short
+      )
     ),
-cardFields.subtasks&&t.sub.length>0&&React.createElement('div',{className:'subbar',
+    cardFields.subtasks&&t.sub.length>0&&React.createElement('div',{className:'subbar',
       style:{cursor:'pointer'},title:'Изменить чек-лист',
       onClick:function(e){openPop('subs',e);}},
       React.createElement('div',{className:'track'},
@@ -505,58 +536,58 @@ cardFields.subtasks&&t.sub.length>0&&React.createElement('div',{className:'subba
         type:'button',className:'who-btn',title:'Сменить исполнителя',
         onClick:function(e){e.stopPropagation();onFieldClick('assignee',t.id,e);}
       },
-        React.createElement(Avatar,{id:t.who}),
+        React.createElement(Avatar,{id:t.who,size:20}),
         React.createElement('span',{className:'who'},(members[t.who]||{short:'—'}).short)
       ),
-      t.repeat!=='none'
-        ? React.createElement('button',{
-            type:'button',className:'rchip',title:'Повтор: '+REPEAT[t.repeat].l+' (клик — изменить)',
-            onClick:function(e){e.stopPropagation();onFieldClick('repeat',t.id,e);}
-          },
-            React.createElement(Icon,{d:IC.repeat,size:10,sw:2.2}),
-            REPEAT[t.repeat].short
-          )
-        : React.createElement('button',{
-            type:'button',className:'foot-ic',title:'Настроить повтор',
-            onClick:function(e){e.stopPropagation();onFieldClick('repeat',t.id,e);}
-          },React.createElement(Icon,{d:IC.repeat,size:11})),
-      cardFields.project&&!project&&React.createElement('button',{
-        type:'button',className:'foot-ic',title:'Указать проект',
-        onClick:function(e){e.stopPropagation();onFieldClick('project',t.id,e);}
-      },React.createElement(Icon,{d:IC.target,size:11})),
-      cardFields.types&&(!t.types||t.types.length===0)&&React.createElement('button',{
-        type:'button',className:'foot-ic',title:'Добавить типы задачи',
-        onClick:function(e){openPop('types',e);}
-      },'#'),
-      cardFields.subtasks&&t.sub.length===0&&React.createElement('button',{
-        type:'button',className:'foot-ic',title:'Добавить чек-лист',
-        onClick:function(e){openPop('subs',e);}
-      },React.createElement(Icon,{d:IC.check,size:11})),
-      cardFields.photos!==false&&React.createElement(React.Fragment,null,
-        React.createElement('button',{
-          type:'button',className:'foot-ic',title:'Прикрепить фото',
-          onClick:function(e){e.stopPropagation();photoInRef.current&&photoInRef.current.click();}
-        },React.createElement(Icon,{d:IC.camera,size:11})),
-        React.createElement('input',{ref:photoInRef,type:'file',accept:'image/*',multiple:true,
-          style:{display:'none'},onClick:function(e){e.stopPropagation();},onChange:addCardPhotos})
-      ),
-      cardFields.comments&&React.createElement('button',{
+      cardFields.comments&&t.coms.length>0&&React.createElement('button',{
         type:'button',
-        className:'com'+(t.coms.length===0?' empty':''),
-        title:t.coms.length?'Комментарии':'Добавить комментарий',
+        className:'com',
+        title:'Комментарии',
         onClick:function(e){openPop('coms',e);}
       },
-        React.createElement(Icon,{d:IC.chat,size:12}),
-        t.coms.length>0&&t.coms.length
+        React.createElement(Icon,{d:IC.chat,size:11}),
+        t.coms.length
       ),
-      cardFields.timer&&React.createElement(TimerChip,{t:t}),
-      cardFields.due&&React.createElement('button',{
-        type:'button',
-        className:'due '+due.cls,
-        style:{marginLeft:'auto'},
-        title:'Сменить дедлайн',
-        onClick:function(e){openPop('due',e);}
-      },due.txt)
+      showTimer&&React.createElement(TimerChip,{t:t}),
+      React.createElement('div',{className:'foot-r'},
+        React.createElement('button',{
+          type:'button',
+          className:'card-plus',
+          title:'Быстро добавить…',
+          onClick:function(e){openPop('add',e);}
+        },React.createElement(Icon,{d:IC.plus,size:11,sw:2.2})),
+        cardFields.due&&React.createElement('button',{
+          type:'button',
+          className:'due '+due.cls,
+          title:'Сменить дедлайн',
+          onClick:function(e){openPop('due',e);}
+        },due.txt)
+      )
+    ),
+    React.createElement('input',{ref:photoInRef,type:'file',accept:'image/*',multiple:true,
+      style:{display:'none'},onClick:function(e){e.stopPropagation();},onChange:addCardPhotos}),
+    pop&&pop.kind==='add'&&React.createElement(Popover,{target:pop.target,onClose:function(){setPop(null);},width:196},
+      cardFields.project&&!project&&React.createElement('button',{type:'button',
+        onClick:function(){var trg=pop.target;setPop(null);onFieldClick('project',t.id,{currentTarget:trg});}},
+        React.createElement(Icon,{d:IC.target,size:13}),'Проект'),
+      cardFields.types&&React.createElement('button',{type:'button',
+        onClick:function(){setPop({kind:'types',target:pop.target});}},
+        React.createElement(Icon,{d:IC.bolt,size:13}),'Типы задач'),
+      cardFields.subtasks&&React.createElement('button',{type:'button',
+        onClick:function(){setPop({kind:'subs',target:pop.target});}},
+        React.createElement(Icon,{d:IC.check,size:13}),'Чек-лист'),
+      cardFields.comments&&React.createElement('button',{type:'button',
+        onClick:function(){setPop({kind:'coms',target:pop.target});}},
+        React.createElement(Icon,{d:IC.chat,size:13}),'Комментарий'),
+      React.createElement('button',{type:'button',
+        onClick:function(){var trg=pop.target;setPop(null);onFieldClick('repeat',t.id,{currentTarget:trg});}},
+        React.createElement(Icon,{d:IC.repeat,size:13}),'Повтор'),
+      cardFields.photos!==false&&React.createElement('button',{type:'button',
+        onClick:function(){setPop(null);photoInRef.current&&photoInRef.current.click();}},
+        React.createElement(Icon,{d:IC.camera,size:13}),'Прикрепить фото'),
+      cardFields.timer&&!showTimer&&React.createElement('button',{type:'button',
+        onClick:function(){setPop(null);toggleTimer(t.id);}},
+        React.createElement(Icon,{d:IC.play,size:12}),'Запустить таймер')
     ),
     pop&&pop.kind==='due'&&React.createElement(InlineDate,{t:t,target:pop.target,onPatch:onPatch,onClose:function(){setPop(null);}}),
     pop&&pop.kind==='types'&&React.createElement(InlineTypes,{t:t,target:pop.target,onPatch:onPatch,onClose:function(){setPop(null);}}),
