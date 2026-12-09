@@ -147,9 +147,11 @@ useEffect(function(){
     toast('Таймер сброшен');
   };
 
+var toggleDoneRef=useRef(null);
   var ctx=useMemo(function(){
     return {channels:channels,members:members,me:me,now:now,
       toggleTimer:toggleTimer,resetTimer:resetTimer,
+      toggleDone:function(id){return toggleDoneRef.current&&toggleDoneRef.current(id);},
       projects:projects,taskTypes:taskTypes,cardFields:cardFields};
   },[channels,members,me,now,tasks,projects,taskTypes,cardFields]);
 
@@ -339,11 +341,30 @@ useEffect(function(){
       logEv('done','«'+t.title+'» — готово');
       toast('Готово: «'+(t.title.length>28?t.title.slice(0,28)+'…':t.title)+'»');
       if(t.repeat!=='none') spawnRepeat(Object.assign({},t,{col:col}));
-    } else {
+   } else {
       logEv('move','«'+t.title+'» → '+ct);
       toast('Перенесено в «'+ct+'»');
     }
   };
+  var toggleDone=function(id){
+    var t=tasks.find(function(x){return x.id===id;});
+    if(!t) return;
+    var b=t.board||'main';
+    var dc=doneCol(b);
+    if(t.col!==dc){
+      setTasks(function(ts){
+        return ts.map(function(x){return x.id===id?Object.assign({},x,{prevCol:x.col,col:dc}):x;});
+      });
+      logEv('done','«'+t.title+'» — готово');
+      toast('Готово: «'+(t.title.length>28?t.title.slice(0,28)+'…':t.title)+'»');
+      if(t.repeat!=='none') spawnRepeat(Object.assign({},t,{col:dc}));
+    } else {
+      var cols=colsOf(b);
+      var back=(t.prevCol&&t.prevCol!==dc&&cols.some(function(c){return c.id===t.prevCol;}))?t.prevCol:cols[0].id;
+      moveTo(id,back);
+    }
+  };
+  toggleDoneRef.current=toggleDone;
   var dayDrop=function(id,bucket){
     var t=tasks.find(function(x){return x.id===id;});
     if(!t) return;
