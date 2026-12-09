@@ -7,7 +7,7 @@
   --blue:#2E6BFF;--green:#0FA36B;--amber:#E8930C;--red:#E5484D;
   --griddot:rgba(20,27,23,.08);--ring:rgba(20,27,23,.09);
   --dash:color-mix(in srgb,var(--ink) 22%,transparent);
-  --sh-sm:0 1px 2px rgba(20,27,23,.06),0 1px 1px rgba(20,27,23,.04); 
+  --sh-sm:0 1px 2px rgba(20,27,23,.06),0 1px 1px rgba(20,27,23,.04);
   --sh-md:0 12px 26px -10px rgba(20,27,23,.22);--r:14px;
 }
 .dark{
@@ -45,7 +45,14 @@ button{font-family:inherit}
   transition:.18s;flex:0 0 auto}
 .burger:hover{border-color:var(--ink);transform:translateY(-1px)}
 .sync-badge{background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.11);
-  border-radius:11px;padding:9px 11px;font:500 11px 'Golos Text';color:#8FE3B0}
+  border-radius:11px;padding:9px 11px;font:500 11px 'Golos Text';color:#8FE3B0;
+  display:flex;align-items:center;gap:8px;justify-content:space-between}
+.sync-badge.busy{color:#93C5FD;border-color:rgba(147,197,253,.28)}
+.sync-badge.off{color:#FCD34D;border-color:rgba(252,211,77,.32);background:rgba(232,147,12,.12)}
+.sync-badge.err{color:#FCA5A5;border-color:rgba(252,165,165,.35);background:rgba(229,72,77,.14)}
+.sync-retry{border:0;background:rgba(255,255,255,.14);color:#fff;font:600 10.5px 'Golos Text';
+  padding:4px 8px;border-radius:7px;cursor:pointer;flex:0 0 auto;transition:.15s}
+.sync-retry:hover{background:var(--accent)}
 .brand{display:flex;gap:12px;align-items:center;padding:0 8px}
 .logo{width:44px;height:44px;background:var(--accent);border-radius:13px;display:grid;place-items:center;
   font:900 21px 'Unbounded';color:#fff;transform:rotate(-4deg);
@@ -106,6 +113,7 @@ h1 em{font-style:normal;color:var(--accent)}
 .seg button.on{background:var(--ink);color:var(--paper)}
 .btn{display:inline-flex;align-items:center;gap:8px;border:0;cursor:pointer;font:700 13.5px 'Golos Text';
   border-radius:11px;padding:0 18px;height:42px;transition:.18s;white-space:nowrap}
+.btn:disabled,.ibtn:disabled{opacity:.42;cursor:not-allowed;pointer-events:none}
 .btn.pri{background:var(--accent);color:#fff;box-shadow:0 10px 20px -9px rgba(255,90,45,.75)}
 .btn.pri:hover{background:var(--accent-d);transform:translateY(-2px)}
 .btn.pri:disabled{opacity:.45;pointer-events:none}
@@ -682,3 +690,19 @@ textarea.inline-edit{font:500 12px 'Golos Text';resize:vertical;line-height:1.4}
 .qdd .cinput{display:flex;gap:6px}
 .qdd .cinput input{flex:1;border:1px solid var(--line);border-radius:8px;padding:7px 10px;
   font:500 12px 'Golos Text';background:var(--field);color:var(--ink);outline:none}
+/* синхронизация, режим обслуживания и статус автосохранения */
+.maint-banner,.offline-banner{display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:10px 14px;border-radius:11px;margin-bottom:14px;font:600 12.5px 'Golos Text';flex-wrap:wrap}
+.maint-banner{background:color-mix(in srgb,var(--amber) 14%,var(--card));
+  border:1px solid color-mix(in srgb,var(--amber) 45%,var(--line));color:var(--ink)}
+.offline-banner{background:color-mix(in srgb,var(--red) 12%,var(--card));
+  border:1px solid color-mix(in srgb,var(--red) 40%,var(--line));color:var(--red)}
+.maint-box{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:12px 14px;border-radius:11px;
+  border:1px solid var(--line);background:var(--field);margin-bottom:14px}
+.maint-box.on{border-color:color-mix(in srgb,var(--amber) 55%,var(--line));
+  background:color-mix(in srgb,var(--amber) 10%,var(--card))}
+.maint-box b{display:block;font:600 13px 'Golos Text';margin-bottom:2px}
+.msave-status{display:flex;align-items:center;gap:6px;font:500 11.5px 'Golos Text';color:var(--mut);flex-wrap:wrap}
+.msave-status.busy{color:var(--blue)}
+.msave-status.ok{color:var(--green)}
+.msave-status.err{color:var(--red);font-weight:600}
